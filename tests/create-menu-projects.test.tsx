@@ -9,35 +9,47 @@ import { bot, personalProjectId } from "./fixtures";
 
 const app = await loadPluginApp(() => import("../app"));
 afterEach(cleanup);
-async function mount({ projectFailures = 0, botFailures = 0, offline = false } = {}) {
+function host({ projectFailures = 0, botFailures = 0, offline = false } = {}) {
   const bots: BotMetadata[] = [];
   const projects = [{ id: "existing", name: "Existing work" }];
   const sections: { id: string; name: string; order: number }[] = [];
-  const onNavigate = vi.fn();
-  const slot = renderSlot(app.threadLists[0]!, { activeThreadId: null, activeProjectId: null, isCompactViewport: false, onNavigate, searchQuery: "" }, {
+  const options = {
     sidebarThreads: { projects: [], threads: [] }, rpc: {
       bots_list: () => ({ bots, projects, sections, hosts: [{ id: "host", name: "Local", connected: !offline }, { id: "remote", name: "Remote", connected: !offline }], personalProjectId, warnings: [], threadBindings: [], projectOwners: [] }),
-      section_create: (raw) => { const { name } = rpcContract.section_create.input.parse(raw); const section = { id: "section", name, order: 0 }; sections.push(section); return section; },
-      project_create: (raw) => { const input = rpcContract.project_create.input.parse(raw); if (projectFailures-- > 0) throw new Error("Temporary project failure"); const project = { id: "new-project", name: input.name }; if (!projects.some(entry => entry.id === project.id)) projects.push(project); return project; },
-      project_browse: (raw) => { const input = rpcContract.project_browse.input.parse(raw); return { directory: input.path ?? `/home/${input.hostId}`, parent: "/", entries: [{ name: "work", path: "/work" }], truncated: false }; },
-      bot_create: (raw) => { const input = rpcContract.bot_create.input.parse(raw); if (botFailures-- > 0) throw new Error("Ownership changed; review your draft"); const value = { ...bot, id: "created", name: input.name, role: input.role, soul: input.soul, hostId: input.hostId, mainThreadId: null, linkedProjectIds: input.linkedProjectIds }; bots.push(value); return value; },
+      section_create: (raw: unknown) => { const { name } = rpcContract.section_create.input.parse(raw); const section = { id: "section", name, order: 0 }; sections.push(section); return section; },
+      project_create: (raw: unknown) => { const input = rpcContract.project_create.input.parse(raw); if (projectFailures-- > 0) throw new Error("Temporary project failure"); const project = { id: "new-project", name: input.name }; if (!projects.some(entry => entry.id === project.id)) projects.push(project); return project; },
+      project_browse: (raw: unknown) => { const input = rpcContract.project_browse.input.parse(raw); return { directory: input.path ?? `/home/${input.hostId}`, parent: "/", entries: [{ name: "work", path: "/work" }], truncated: false }; },
+      bot_create: (raw: unknown) => { const input = rpcContract.bot_create.input.parse(raw); if (botFailures-- > 0) throw new Error("Ownership changed; review your draft"); const value = { ...bot, id: "created", name: input.name, role: input.role, soul: input.soul, hostId: input.hostId, mainThreadId: null, linkedProjectIds: input.linkedProjectIds }; bots.push(value); return value; },
       bot_prepare: () => bots[0],
     },
-  });
+  };
+  return { bots, projects, options };
+}
+async function mount(config: Parameters<typeof host>[0] = {}) {
+  const { bots, projects, options } = host(config);
+  const onNavigate = vi.fn();
+  const slot = renderSlot(app.threadLists[0]!, { activeThreadId: null, activeProjectId: null, isCompactViewport: false, onNavigate, searchQuery: "" }, options);
   await waitFor(() => expect(slot.queryByText("Loading bots…")).toBeNull());
   return { slot, bots, projects, onNavigate };
+}
+/** The New bot page, opened by + → Bot. */
+async function createPage(config: Parameters<typeof host>[0] = {}) {
+  const { bots, projects, options } = host(config);
+  const slot = renderSlot(app.navPanels[0]!, { subPath: "new" }, options);
+  const form = await slot.findByRole("form", { name: "Create bot" });
+  const createButton = () => slot.getByRole("button", { name: "Create bot" }) as HTMLButtonElement;
+  return { slot, form, bots, projects, createButton };
 }
 type Slot = Awaited<ReturnType<typeof mount>>["slot"];
 async function choose(slot: Slot, kind: "Bot" | "Section" | "Project") {
   fireEvent.keyDown(slot.getByRole("button", { name: "Create…" }), { key: "ArrowDown" });
   fireEvent.click(await slot.findByRole("menuitem", { name: kind }));
 }
-async function botProject(slot: Slot) {
-  await choose(slot, "Bot"); const dialog = await slot.findByRole("dialog", { name: "Create bot" });
-  fireEvent.change(within(dialog).getByRole("textbox", { name: "Bot name" }), { target: { value: "Builder" } });
-  fireEvent.click(within(dialog).getByRole("tab", { name: /^Projects/ }));
-  fireEvent.click(within(dialog).getByRole("button", { name: "New project…" }));
-  return dialog;
+async function botProject(config: Parameters<typeof host>[0] = {}) {
+  const page = await createPage(config);
+  fireEvent.change(within(page.form).getByRole("textbox", { name: "Bot name" }), { target: { value: "Builder" } });
+  fireEvent.click(within(page.form).getByRole("button", { name: "New project…" }));
+  return page;
 }
 function fillProject(dialog: HTMLElement) {
   fireEvent.change(within(dialog).getByRole("textbox", { name: "Project name" }), { target: { value: "Client app" } });
@@ -82,66 +94,73 @@ it("creates a standalone work project on the selected host without making a bot"
   expect(slot.inspection.navigateCalls).toContainEqual({ method: "toProject", projectId: "new-project" });
 });
 
-it("only lists linked projects and offers a searchable explicit existing-project picker", async () => {
-  const { slot } = await mount(); await choose(slot, "Bot"); const dialog = await slot.findByRole("dialog", { name: "Create bot" });
-  fireEvent.click(within(dialog).getByRole("tab", { name: /^Projects/ }));
-  expect(within(dialog).getByText("No projects linked")).toBeTruthy(); expect(within(dialog).queryByText("Existing work")).toBeNull();
-  fireEvent.click(within(dialog).getByRole("button", { name: "Add existing…" }));
-  fireEvent.change(within(dialog).getByRole("textbox", { name: "Search projects" }), { target: { value: "missing" } });
-  expect(within(dialog).getByText("No matching projects")).toBeTruthy();
-  fireEvent.change(within(dialog).getByRole("textbox", { name: "Search projects" }), { target: { value: "work" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Link Existing work" }));
-  expect((within(dialog).getByRole("combobox", { name: "Existing work role" }) as HTMLSelectElement).value).toBe("member");
-  fireEvent.click(within(dialog).getByRole("button", { name: "Unlink Existing work" }));
-  expect(within(dialog).getByText("No projects linked")).toBeTruthy();
+it("opens the New bot page from the + menu without creating anything", async () => {
+  const { slot, onNavigate } = await mount(); await choose(slot, "Bot");
+  expect(slot.inspection.navigateCalls).toEqual([{ method: "toPluginPanel", path: "bots", options: { subPath: "new" } }]);
+  expect(onNavigate).toHaveBeenCalledOnce(); expect(slot.queryByRole("dialog")).toBeNull();
   expect(slot.inspection.rpcCalls.map(call => call.method)).toEqual(["bots_list"]);
 });
 
-it("retains the inline new-project draft across tabs and links it as Owner only on bot Save", async () => {
-  const { slot } = await mount(); const dialog = await botProject(slot); fillProject(dialog);
-  expect((within(dialog).getByRole("button", { name: "Create bot" }) as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.click(within(dialog).getByRole("tab", { name: "Context" }));
-  fireEvent.change(within(dialog).getByRole("textbox", { name: "SOUL.md" }), { target: { value: "Keep my bot draft" } });
-  fireEvent.click(within(dialog).getByRole("tab", { name: /^Projects/ }));
-  expect((within(dialog).getByRole("textbox", { name: "Project name" }) as HTMLInputElement).value).toBe("Client app");
-  expect((within(dialog).getByRole("textbox", { name: "Project folder" }) as HTMLInputElement).value).toBe("/work/client-app");
-  fireEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
-  await within(dialog).findByRole("combobox", { name: "Client app role" });
-  expect((within(dialog).getByRole("combobox", { name: "Client app role" }) as HTMLSelectElement).value).toBe("owner");
+it("only lists linked projects and offers a searchable explicit existing-project picker", async () => {
+  const { slot, form } = await createPage();
+  expect(within(form).getByText("No projects linked")).toBeTruthy(); expect(within(form).queryByText("Existing work")).toBeNull();
+  fireEvent.click(within(form).getByRole("button", { name: "Add existing…" }));
+  fireEvent.change(within(form).getByRole("textbox", { name: "Search projects" }), { target: { value: "missing" } });
+  expect(within(form).getByText("No matching projects")).toBeTruthy();
+  fireEvent.change(within(form).getByRole("textbox", { name: "Search projects" }), { target: { value: "work" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Link Existing work" }));
+  expect((within(form).getByRole("combobox", { name: "Existing work role" }) as HTMLSelectElement).value).toBe("member");
+  fireEvent.click(within(form).getByRole("button", { name: "Unlink Existing work" }));
+  expect(within(form).getByText("No projects linked")).toBeTruthy();
+  expect(slot.inspection.rpcCalls.map(call => call.method)).toEqual(["bots_list"]);
+});
+
+it("keeps the inline new-project draft beside the rest of the bot and links it as Owner only on Create", async () => {
+  const { slot, form, createButton } = await botProject(); fillProject(form);
+  expect(createButton().disabled).toBe(true);
+  fireEvent.change(within(form).getByRole("textbox", { name: "SOUL.md" }), { target: { value: "Keep my bot draft" } });
+  expect((within(form).getByRole("textbox", { name: "Project name" }) as HTMLInputElement).value).toBe("Client app");
+  expect((within(form).getByRole("textbox", { name: "Project folder" }) as HTMLInputElement).value).toBe("/work/client-app");
+  fireEvent.click(within(form).getByRole("button", { name: "Create project" }));
+  await within(form).findByRole("combobox", { name: "Client app role" });
+  expect((within(form).getByRole("combobox", { name: "Client app role" }) as HTMLSelectElement).value).toBe("owner");
   expect(slot.inspection.rpcCalls.some(call => call.method === "bot_create")).toBe(false);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Create bot" }));
+  fireEvent.click(createButton());
   await waitFor(() => expect(slot.inspection.rpcCalls.some(call => call.method === "bot_create")).toBe(true));
   expect(slot.inspection.rpcCalls).toContainEqual({ method: "bot_create", input: expect.objectContaining({ name: "Builder", soul: "Keep my bot draft", linkedProjectIds: ["new-project"], ownedProjectIds: ["new-project"] }) });
   expect(slot.inspection.rpcCalls.filter(call => call.method === "project_create")).toHaveLength(1);
+  // A created bot opens on its own page, replacing the New bot entry in history.
+  await waitFor(() => expect(slot.inspection.navigateCalls).toContainEqual({ method: "toPluginPanel", path: "bots", options: { subPath: "created", replace: true } }));
 });
 
 it("does not create a project from an unsubmitted project draft", async () => {
-  const { slot } = await mount(); const dialog = await botProject(slot); fillProject(dialog);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel project" }));
-  expect((within(dialog).getByRole("button", { name: "Create bot" }) as HTMLButtonElement).disabled).toBe(false);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  const { slot, form, createButton } = await botProject(); fillProject(form);
+  fireEvent.click(within(form).getByRole("button", { name: "Cancel project" }));
+  expect(createButton().disabled).toBe(false);
+  fireEvent.click(slot.getByRole("button", { name: "Cancel" }));
+  expect(slot.inspection.navigateCalls).toEqual([{ method: "toPluginPanel", path: "bots" }]);
   expect(slot.inspection.rpcCalls.map(call => call.method)).toEqual(["bots_list"]);
 });
 
 it("keeps an explicitly created project if bot creation is cancelled, without linking it", async () => {
-  const { slot, projects, bots } = await mount(); const dialog = await botProject(slot); fillProject(dialog);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
-  await within(dialog).findByText(/cancelling the bot won’t delete/);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  const { slot, form, projects, bots } = await botProject(); fillProject(form);
+  fireEvent.click(within(form).getByRole("button", { name: "Create project" }));
+  await within(form).findByText(/cancelling the bot won’t delete/);
+  fireEvent.click(slot.getByRole("button", { name: "Cancel" }));
   expect(projects.some(project => project.id === "new-project")).toBe(true); expect(bots).toEqual([]);
   expect(slot.inspection.rpcCalls.some(call => call.method === "bot_create" || call.method === "project_delete" || call.method === "state_apply")).toBe(false);
 });
 
 it("reuses a request ID on retry and retains a created project through a failed bot save", async () => {
-  const { slot } = await mount({ projectFailures: 1, botFailures: 1 }); const dialog = await botProject(slot); fillProject(dialog);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
-  await within(dialog).findByRole("alert");
-  fireEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
-  await within(dialog).findByRole("combobox", { name: "Client app role" });
+  const { slot, form, createButton } = await botProject({ projectFailures: 1, botFailures: 1 }); fillProject(form);
+  fireEvent.click(within(form).getByRole("button", { name: "Create project" }));
+  await within(form).findByRole("alert");
+  fireEvent.click(within(form).getByRole("button", { name: "Create project" }));
+  await within(form).findByRole("combobox", { name: "Client app role" });
   const calls = slot.inspection.rpcCalls.filter(call => call.method === "project_create"); expect(calls).toHaveLength(2); expect(calls[0]!.input).toEqual(calls[1]!.input);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Create bot" })); await within(dialog).findByText("Ownership changed; review your draft");
-  expect((within(dialog).getByRole("combobox", { name: "Client app role" }) as HTMLSelectElement).value).toBe("owner");
-  fireEvent.click(within(dialog).getByRole("button", { name: "Create bot" }));
+  fireEvent.click(createButton()); await slot.findByText("Ownership changed; review your draft");
+  expect((within(form).getByRole("combobox", { name: "Client app role" }) as HTMLSelectElement).value).toBe("owner");
+  fireEvent.click(createButton());
   await waitFor(() => expect(slot.inspection.rpcCalls.filter(call => call.method === "bot_create")).toHaveLength(2));
   expect(slot.inspection.rpcCalls.filter(call => call.method === "project_create")).toHaveLength(2);
 });

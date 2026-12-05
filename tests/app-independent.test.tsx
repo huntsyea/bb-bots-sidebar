@@ -28,13 +28,11 @@ afterEach(async () => {
 });
 
 type Binding = { botId: string; threadId: string };
-async function mount({
-  bots = [bot], rows = [thread("main", 100)], bindings = [{ botId: bot.id, threadId: "main" }], activeThreadId = "main", warnings = [], prepareFailures = 0, preparedMainThreadId, projectOwners = [], beforeList,
-}: { bots?: BotMetadata[]; rows?: ReturnType<typeof thread>[]; bindings?: Binding[]; activeThreadId?: string | null; warnings?: string[]; prepareFailures?: number; preparedMainThreadId?: string; projectOwners?: Array<{ projectId: string; botId: string }>; beforeList?: () => Promise<void> } = {}) {
-  const onNavigate = vi.fn();
-  const slot = renderSlot(app.threadLists[0]!, {
-    activeThreadId, activeProjectId: "project", isCompactViewport: false, onNavigate, searchQuery: "",
-  }, {
+type MountOptions = { bots?: BotMetadata[]; rows?: ReturnType<typeof thread>[]; bindings?: Binding[]; activeThreadId?: string | null; warnings?: string[]; prepareFailures?: number; preparedMainThreadId?: string; projectOwners?: Array<{ projectId: string; botId: string }>; beforeList?: () => Promise<void> };
+function host({
+  bots = [bot], rows = [thread("main", 100)], bindings = [{ botId: bot.id, threadId: "main" }], warnings = [], prepareFailures = 0, preparedMainThreadId, projectOwners = [], beforeList,
+}: MountOptions) {
+  return {
     sidebarThreads: { projects: [
       { id: "project", name: "Shared project", isPersonal: false, href: "/projects/project", settingsHref: "/projects/project/settings" },
       { id: "second", name: "Second project", isPersonal: false, href: "/projects/project", settingsHref: "/projects/project/settings" },
@@ -43,26 +41,26 @@ async function mount({
     ], threads: rows },
     rpc: {
       bots_list: async () => { await beforeList?.(); return rpcContract.bots_list.output.parse({ bots: [...bots], hosts: [{ id: "host", name: "Local", connected: true }, { id: "remote", name: "Remote", connected: true }], sections: [], projects: [{ id: "project", name: "Shared project" }, { id: "second", name: "Second project" }, { id: "unrelated", name: "Brand new unrelated project" }], threadBindings: [...bindings], warnings, personalProjectId, projectOwners }); },
-      bot_prepare: (raw) => {
+      bot_prepare: (raw: unknown) => {
         const { botId } = rpcContract.bot_prepare.input.parse(raw);
         if (prepareFailures-- > 0) throw new Error("Private state temporarily unavailable");
         const index = bots.findIndex((bot) => bot.id === botId);
         bots[index] = { ...bots[index]!, stateReady: true, ...(preparedMainThreadId ? { mainThreadId: preparedMainThreadId } : {}) };
         return rpcContract.bot_prepare.output.parse(bots[index]);
       },
-      bot_update: (raw) => {
+      bot_update: (raw: unknown) => {
         const input = rpcContract.bot_update.input.parse(raw);
         const index = bots.findIndex((bot) => bot.id === input.botId);
         bots[index] = { ...bots[index]!, name: input.name!, linkedProjectIds: input.linkedProjectIds!, soul: input.soul!! };
         return bots[index];
       },
-      bot_create: (raw) => {
+      bot_create: (raw: unknown) => {
         const input = rpcContract.bot_create.input.parse(raw);
         const created = rpcContract.bot_create.output.parse({ ...bot, name: input.name, role: input.role, avatar: input.avatar, sectionId: input.sectionId, linkedProjectIds: input.linkedProjectIds, soul: input.soul, hostId: input.hostId, id: "created", mainThreadId: null, stateReady: true, legacyHomeProjectId: null });
         bots.push(created); return created;
       },
-      conversation_assign: (raw) => { bindings.push(rpcContract.conversation_assign.input.parse(raw)); return { ok: true }; },
-      conversation_create: (raw) => {
+      conversation_assign: (raw: unknown) => { bindings.push(rpcContract.conversation_assign.input.parse(raw)); return { ok: true }; },
+      conversation_create: (raw: unknown) => {
         const input = rpcContract.conversation_create.input.parse(raw);
         if (input.makeMain) {
           const index = bots.findIndex((bot) => bot.id === input.botId);
@@ -73,11 +71,24 @@ async function mount({
       },
       visibility_set: () => bot,
     },
-  });
+  };
+}
+async function mount(options: MountOptions = {}) {
+  const onNavigate = vi.fn();
+  const slot = renderSlot(app.threadLists[0]!, {
+    activeThreadId: options.activeThreadId === undefined ? "main" : options.activeThreadId, activeProjectId: "project", isCompactViewport: false, onNavigate, searchQuery: "",
+  }, host(options));
   await waitFor(() => expect(slot.queryByText("Loading bots…")).toBeNull());
   for (const toggle of slot.queryAllByRole("button", { name: /^Expand conversations for / })) fireEvent.click(toggle);
   return { slot, onNavigate };
 }
+/** A bot's own page ("new" creates one), which the sidebar's edit and create items open. */
+async function page(subPath: string, options: MountOptions = {}, expectForm = true) {
+  const slot = renderSlot(app.navPanels[0]!, { subPath }, host(options));
+  const form = expectForm ? await slot.findByRole("form", { name: subPath === "new" ? "Create bot" : "Edit bot" }) : null;
+  return { slot, form: form! };
+}
+const saved = (slot: Awaited<ReturnType<typeof page>>["slot"]) => waitFor(() => expect(slot.queryByRole("button", { name: "Save bot" })).toBeNull());
 
 async function menu(slot: Awaited<ReturnType<typeof mount>>["slot"], botName: string, item: string) {
   fireEvent.contextMenu(slot.getByText(botName));
@@ -230,89 +241,78 @@ describe("independent bot identities", () => {
   });
 
   it("edits independent name, SOUL, and multiple project links without renaming any project", async () => {
-    const { slot } = await mount();
-    await menu(slot, bot.name, "Add / manage projects…");
-    const dialog = await slot.findByRole("dialog", { name: "Edit bot" });
-    expect(within(dialog).getByRole("tab", { name: /^Projects/ }).getAttribute("aria-selected")).toBe("true");
-    fireEvent.click(within(dialog).getByRole("tab", { name: "Bot" }));
-    expect(within(dialog).queryByRole("textbox", { name: "Home folder" })).toBeNull();
-    expect(within(dialog).getByText(/State is stored privately in BB/)).toBeTruthy();
-    expect(dialog.querySelector(".bot-home-path")).toBeNull();
-    expect(within(dialog).queryByRole("button", { name: "Use custom" })).toBeNull();
-    selectOption(within(dialog).getByRole("combobox", { name: "Machine" }), "Remote");
-    fireEvent.click(within(dialog).getByRole("tab", { name: /^Projects/ }));
-    expect((within(dialog).getByRole("combobox", { name: "Shared project role" }) as HTMLSelectElement).value).toBe("member");
-    expect(within(dialog).queryByRole("combobox", { name: "Legacy backing project role" })).toBeNull();
-    fireEvent.change(within(dialog).getByRole("textbox", { name: "Bot name" }), { target: { value: "Renamed bot" } });
-    fireEvent.click(within(dialog).getByRole("tab", { name: "Context" }));
-    fireEvent.change(within(dialog).getByRole("textbox", { name: "SOUL.md" }), { target: { value: "Work carefully\nKeep history" } });
-    fireEvent.click(within(dialog).getByRole("tab", { name: /^Projects/ }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "Unlink Shared project" }));
-    linkProject(dialog, "Second project");
-    linkProject(dialog, "Brand new unrelated project");
+    const { slot, form } = await page(`${bot.id}/projects`);
+    expect(within(form).queryByRole("textbox", { name: "Home folder" })).toBeNull();
+    expect(within(form).getByText(/State is stored privately in BB/)).toBeTruthy();
+    expect(form.querySelector(".bot-home-path")).toBeNull();
+    expect(within(form).queryByRole("button", { name: "Use custom" })).toBeNull();
+    selectOption(within(form).getByRole("combobox", { name: "Machine" }), "Remote");
+    expect((within(form).getByRole("combobox", { name: "Shared project role" }) as HTMLSelectElement).value).toBe("member");
+    expect(within(form).queryByRole("combobox", { name: "Legacy backing project role" })).toBeNull();
+    fireEvent.change(within(form).getByRole("textbox", { name: "Bot name" }), { target: { value: "Renamed bot" } });
+    fireEvent.change(within(form).getByRole("textbox", { name: "SOUL.md" }), { target: { value: "Work carefully\nKeep history" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Unlink Shared project" }));
+    linkProject(form, "Second project");
+    linkProject(form, "Brand new unrelated project");
+    expect(slot.getByText("Unsaved changes: Name, Machine, Instructions, Projects")).toBeTruthy();
     expect(slot.inspection.rpcCalls.some((call) => call.method === "bot_update")).toBe(false);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save bot" }));
-    await waitFor(() => expect(slot.queryByRole("dialog")).toBeNull());
+    fireEvent.click(slot.getByRole("button", { name: "Save bot" }));
+    await saved(slot);
     expect(slot.inspection.rpcCalls).toContainEqual({ method: "bot_update", input: expect.objectContaining({ botId: bot.id, hostId: "remote", name: "Renamed bot", soul: "Work carefully\nKeep history", linkedProjectIds: ["second", "unrelated"], ownedProjectIds: [], expectedUpdatedAt: bot.updatedAt, expectedStateHashes: bot.stateHashes }) });
-    expect(slot.getByText("Renamed bot")).toBeTruthy();
+    expect(within(form).getByRole("heading", { level: 1 }).textContent).toBe("Renamed bot");
     expect(slot.inspection.rpcCalls.some((call) => call.method === "project_update")).toBe(false);
   });
 
   it("creates with private state and Main/Create New section choices, never a home or custom path control", async () => {
-    const { slot } = await mount({ bots: [], bindings: [] });
-    await createFromMenu(slot, "Bot");
-    const dialog = await slot.findByRole("dialog", { name: "Create bot" });
-    const section = within(dialog).getByRole("combobox", { name: "Section" }) as HTMLSelectElement;
+    const { slot, form } = await page("new", { bots: [], bindings: [] });
+    const section = within(form).getByRole("combobox", { name: "Section" }) as HTMLSelectElement;
     expect(section.value).toBe("");
     expect(section.selectedOptions[0]?.textContent).toBe("Main");
-    expect(within(dialog).getByRole("option", { name: "Create New…" })).toBeTruthy();
-    expect(within(dialog).queryByRole("textbox", { name: "Home folder" })).toBeNull();
-    fireEvent.change(within(dialog).getByRole("textbox", { name: "Bot name" }), { target: { value: "Research Buddy" } });
-    expect(within(dialog).getByText(/State is stored privately in BB/)).toBeTruthy();
-    expect(within(dialog).queryByRole("button", { name: /Use custom|Use automatic/ })).toBeNull();
-    expect(dialog.textContent).not.toMatch(/~\/bots|Home folder|Working directory/);
-    for (const label of ["Context", /^Projects/, "Bot"]) {
-      fireEvent.click(within(dialog).getByRole("tab", { name: label }));
-      expect(within(dialog).queryByRole("textbox", { name: /folder|path|directory/i })).toBeNull();
-    }
-    fireEvent.click(within(dialog).getByRole("button", { name: "Create bot" }));
+    expect(within(form).getByRole("option", { name: "Create New…" })).toBeTruthy();
+    fireEvent.change(within(form).getByRole("textbox", { name: "Bot name" }), { target: { value: "Research Buddy" } });
+    expect(within(form).getByText(/State is stored privately in BB/)).toBeTruthy();
+    expect(within(form).queryByRole("button", { name: /Use custom|Use automatic/ })).toBeNull();
+    expect(form.textContent).not.toMatch(/~\/bots|Home folder|Working directory/);
+    expect(within(form).queryByRole("textbox", { name: /folder|path|directory/i })).toBeNull();
+    fireEvent.click(slot.getByRole("button", { name: "Create bot" }));
     await waitFor(() => expect(slot.inspection.rpcCalls.some((call) => call.method === "bot_create")).toBe(true));
     expect(slot.inspection.rpcCalls.find((call) => call.method === "bot_create")?.input).not.toHaveProperty("homePath");
   });
 
-  it("creates a standalone bot with private state and uses the selected machine only for execution", async () => {
-    const { slot } = await mount({ bots: [], bindings: [] });
-    await createFromMenu(slot, "Bot");
-    const dialog = await slot.findByRole("dialog", { name: "Create bot" });
-    fireEvent.change(within(dialog).getByRole("textbox", { name: "Bot name" }), { target: { value: "New identity" } });
-    selectOption(within(dialog).getByRole("combobox", { name: "Machine" }), "Remote");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Create bot" }));
-    await slot.findByRole("dialog", { name: "New conversation" });
+  it("creates a standalone bot with private state on the selected machine and opens its page", async () => {
+    const { slot, form } = await page("new", { bots: [], bindings: [] });
+    expect((slot.getByRole("button", { name: "Create bot" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(within(form).getByRole("textbox", { name: "Bot name" }), { target: { value: "New identity" } });
+    selectOption(within(form).getByRole("combobox", { name: "Machine" }), "Remote");
+    fireEvent.click(slot.getByRole("button", { name: "Create bot" }));
+    await waitFor(() => expect(slot.inspection.navigateCalls).toEqual([{ method: "toPluginPanel", path: "bots", options: { subPath: "created", replace: true } }]));
     expect(slot.inspection.rpcCalls).toContainEqual({ method: "bot_create", input: expect.objectContaining({ name: "New identity", hostId: "remote", linkedProjectIds: [], ownedProjectIds: [], soul: "" }) });
     expect(slot.inspection.rpcCalls.find((call) => call.method === "bot_create")?.input).not.toHaveProperty("homePath");
-    expect(slot.getByText("New identity")).toBeTruthy();
-    expect(slot.inspection.rpcCalls).toContainEqual({ method: "bot_prepare", input: { botId: "created" } });
-    expect(composer.props?.defaultProjectId).toBe(personalProjectId);
-    expect(composer.props?.defaultEnvironment).toEqual({ type: "host", hostId: "remote", workspace: { type: "personal" } });
-    expect(slot.inspection.rpcCalls.every((call) => ["bots_list", "bot_create", "bot_prepare"].includes(call.method))).toBe(true);
-    expect(slot.inspection.navigateCalls).toEqual([]);
+    expect(slot.inspection.rpcCalls.filter((call) => call.method === "bot_create")).toHaveLength(1);
+    expect(slot.inspection.rpcCalls.every((call) => ["bots_list", "bot_create"].includes(call.method))).toBe(true);
+    expect(sessionStorage.length).toBe(0);
   });
 
-  it("retries private state preparation after creation without creating another identity", async () => {
-    const { slot } = await mount({ bots: [], bindings: [], prepareFailures: 1 });
-    await createFromMenu(slot, "Bot");
-    const dialog = await slot.findByRole("dialog", { name: "Create bot" });
-    fireEvent.change(within(dialog).getByRole("textbox", { name: "Bot name" }), { target: { value: "Retry bot" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Create bot" }));
+  it("retries private state preparation on a bot's page without showing stale state", async () => {
+    const { slot } = await page(bot.id, { bots: [{ ...bot, stateReady: false, soul: "Stale cached identity" }], prepareFailures: 1 }, false);
+    expect((await slot.findByRole("alert")).textContent).toContain("Private state temporarily unavailable");
+    expect(slot.queryByRole("form")).toBeNull(); expect(slot.queryByText("Stale cached identity")).toBeNull();
+    fireEvent.click(slot.getByRole("button", { name: "Try again" }));
+    await slot.findByRole("form", { name: "Edit bot" });
+    expect(slot.inspection.rpcCalls.filter((call) => call.method === "bot_prepare")).toEqual([
+      { method: "bot_prepare", input: { botId: bot.id } }, { method: "bot_prepare", input: { botId: bot.id } },
+    ]);
+    expect(slot.queryByRole("alert")).toBeNull();
+  });
+
+  it("starts a first conversation for a bot with no main from the sidebar, retrying a failed preparation", async () => {
+    const { slot } = await mount({ bots: [{ ...bot, mainThreadId: null }], rows: [], bindings: [], activeThreadId: null, prepareFailures: 1 });
+    fireEvent.click(slot.getByRole("button", { name: new RegExp(`^${bot.name}`) }));
     await slot.findByText("Private state temporarily unavailable");
     expect(slot.queryByRole("dialog")).toBeNull();
-    expect(slot.getByText("Retry bot")).toBeTruthy();
-    fireEvent.click(slot.getByRole("button", { name: /^Retry bot/ }));
+    fireEvent.click(slot.getByRole("button", { name: new RegExp(`^${bot.name}`) }));
     await slot.findByRole("dialog", { name: "New conversation" });
-    expect(slot.inspection.rpcCalls.filter((call) => call.method === "bot_create")).toHaveLength(1);
-    expect(slot.inspection.rpcCalls.filter((call) => call.method === "bot_prepare")).toEqual([
-      { method: "bot_prepare", input: { botId: "created" } }, { method: "bot_prepare", input: { botId: "created" } },
-    ]);
+    expect(composer.props?.defaultProjectId).toBe(personalProjectId);
     expect(slot.queryByRole("alert")).toBeNull();
   });
 
@@ -434,18 +434,16 @@ describe("independent bot identities", () => {
 
   it("exposes Owner above Member, refuses silent transfer, and submits the full membership payload", async () => {
     const other = { ...bot, id: "other", name: "Other bot", linkedProjectIds: ["second"], mainThreadId: null };
-    const { slot } = await mount({
+    const { slot, form } = await page(`${bot.id}/projects`, {
       bots: [{ ...bot, linkedProjectIds: ["project", "missing"] }, other],
       projectOwners: [{ projectId: "project", botId: bot.id }, { projectId: "second", botId: other.id }],
     });
-    await menu(slot, bot.name, "Add / manage projects…");
-    const dialog = await slot.findByRole("dialog", { name: "Edit bot" });
-    expect(within(dialog).queryByRole("combobox", { name: "Second project role" })).toBeNull();
-    linkProject(dialog, "Second project"); linkProject(dialog, "Brand new unrelated project");
-    const shared = within(dialog).getByRole("combobox", { name: "Shared project role" }) as HTMLSelectElement;
-    const second = within(dialog).getByRole("combobox", { name: "Second project role" }) as HTMLSelectElement;
-    const unrelated = within(dialog).getByRole("combobox", { name: "Brand new unrelated project role" }) as HTMLSelectElement;
-    const missing = within(dialog).getByRole("combobox", { name: "Unavailable project (missing) role" }) as HTMLSelectElement;
+    expect(within(form).queryByRole("combobox", { name: "Second project role" })).toBeNull();
+    linkProject(form, "Second project"); linkProject(form, "Brand new unrelated project");
+    const shared = within(form).getByRole("combobox", { name: "Shared project role" }) as HTMLSelectElement;
+    const second = within(form).getByRole("combobox", { name: "Second project role" }) as HTMLSelectElement;
+    const unrelated = within(form).getByRole("combobox", { name: "Brand new unrelated project role" }) as HTMLSelectElement;
+    const missing = within(form).getByRole("combobox", { name: "Unavailable project (missing) role" }) as HTMLSelectElement;
     expect(shared.value).toBe("owner");
     expect(second.value).toBe("member");
     expect(within(second).getByRole("option", { name: "Owner (Other bot)" })).toBeTruthy();
@@ -455,48 +453,49 @@ describe("independent bot identities", () => {
     expect(missing.value).toBe("member");
     fireEvent.change(shared, { target: { value: "member" } });
     fireEvent.change(unrelated, { target: { value: "owner" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Unlink Unavailable project (missing)" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "Unlink Second project" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save bot" }));
-    await waitFor(() => expect(slot.queryByRole("dialog")).toBeNull());
+    fireEvent.click(within(form).getByRole("button", { name: "Unlink Unavailable project (missing)" }));
+    fireEvent.click(within(form).getByRole("button", { name: "Unlink Second project" }));
+    fireEvent.click(slot.getByRole("button", { name: "Save bot" }));
+    await saved(slot);
     expect(slot.inspection.rpcCalls).toContainEqual({ method: "bot_update", input: expect.objectContaining({
       botId: bot.id, linkedProjectIds: ["project", "unrelated"], ownedProjectIds: ["unrelated"],
     }) });
   });
 
-  it("waits for fresh project roles before mounting an editor draft", async () => {
+  it("waits for fresh project roles before showing an editor draft", async () => {
     const bots = [{ ...bot }]; const projectOwners: Array<{ projectId: string; botId: string }> = [];
-    let waiting = false; let arrived!: () => void; let unblock!: () => void;
+    let lists = 0; let arrived!: () => void; let unblock!: () => void;
     const started = new Promise<void>((resolve) => { arrived = resolve; });
     const gate = new Promise<void>((resolve) => { unblock = resolve; });
-    const { slot } = await mount({ bots, projectOwners, beforeList: async () => { if (waiting) { arrived(); await gate; } } });
-    bots[0] = { ...bots[0]!, updatedAt: bot.updatedAt + 1 };
-    projectOwners.push({ projectId: "project", botId: bot.id }); waiting = true;
-    await menu(slot, bot.name, "Add / manage projects…");
+    // The page's own first list answers at once; the list read after preparing the bot is held.
+    const { slot } = await page(bot.id, { bots, projectOwners, beforeList: async () => {
+      if (++lists < 2) return;
+      bots[0] = { ...bots[0]!, updatedAt: bot.updatedAt + 1 };
+      if (!projectOwners.length) projectOwners.push({ projectId: "project", botId: bot.id });
+      arrived(); await gate;
+    } }, false);
     await act(async () => { await started; });
-    try { expect(slot.queryByRole("dialog", { name: "Edit bot" })).toBeNull(); } finally { await act(async () => { unblock(); }); }
-    const dialog = await slot.findByRole("dialog", { name: "Edit bot" });
-    expect((within(dialog).getByRole("combobox", { name: "Shared project role" }) as HTMLSelectElement).value).toBe("owner");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save bot" }));
-    await waitFor(() => expect(slot.queryByRole("dialog")).toBeNull());
-    expect(slot.inspection.rpcCalls).toContainEqual({ method: "bot_update", input: expect.objectContaining({ ownedProjectIds: ["project"], expectedUpdatedAt: bot.updatedAt + 1 }) });
+    try { expect(slot.queryByRole("form", { name: "Edit bot" })).toBeNull(); } finally { await act(async () => { unblock(); }); }
+    const form = await slot.findByRole("form", { name: "Edit bot" });
+    expect((within(form).getByRole("combobox", { name: "Shared project role" }) as HTMLSelectElement).value).toBe("owner");
+    fireEvent.change(within(form).getByRole("textbox", { name: "Role" }), { target: { value: "Reviewer" } });
+    fireEvent.click(slot.getByRole("button", { name: "Save bot" }));
+    await waitFor(() => expect(slot.inspection.rpcCalls).toContainEqual({ method: "bot_update", input: expect.objectContaining({ ownedProjectIds: ["project"], expectedUpdatedAt: bot.updatedAt + 1 }) }));
   });
 
-  it("keeps role drafts and their original revision when ownership changes elsewhere", async () => {
+  it("keeps a role draft, takes roles changed elsewhere and saves against the newest revision", async () => {
     const bots = [{ ...bot }]; const projectOwners = [{ projectId: "project", botId: bot.id }];
-    const { slot } = await mount({ bots, projectOwners });
-    await menu(slot, bot.name, "Add / manage projects…");
-    const dialog = await slot.findByRole("dialog", { name: "Edit bot" });
-    const shared = within(dialog).getByRole("combobox", { name: "Shared project role" }) as HTMLSelectElement;
-    fireEvent.change(shared, { target: { value: "member" } });
-    bots[0] = { ...bots[0]!, updatedAt: bot.updatedAt + 1 };
-    projectOwners.push({ projectId: "second", botId: bot.id });
-    await slot.behavior.emitRealtime("project-bots-changed", {});
-    expect(shared.value).toBe("member");
-    expect(within(dialog).queryByRole("combobox", { name: "Second project role" })).toBeNull();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save bot" }));
-    await waitFor(() => expect(slot.queryByRole("dialog")).toBeNull());
-    expect(slot.inspection.rpcCalls).toContainEqual({ method: "bot_update", input: expect.objectContaining({ ownedProjectIds: [], expectedUpdatedAt: bot.updatedAt }) });
+    const { slot, form } = await page(bot.id, { bots, projectOwners });
+    const role = () => within(form).getByRole("combobox", { name: "Shared project role" }) as HTMLSelectElement;
+    fireEvent.change(role(), { target: { value: "member" } });
+    bots[0] = { ...bots[0]!, updatedAt: bot.updatedAt + 1, role: "Changed elsewhere" };
+    await act(async () => { await slot.behavior.emitRealtime("project-bots-changed", {}); });
+    // The untouched field follows the newer bot; the touched ownership keeps the draft.
+    await waitFor(() => expect((within(form).getByRole("textbox", { name: "Role" }) as HTMLInputElement).value).toBe("Changed elsewhere"));
+    expect(role().value).toBe("member");
+    expect(slot.queryByText(/changed elsewhere while you were editing/)).toBeNull();
+    fireEvent.click(slot.getByRole("button", { name: "Save bot" }));
+    await waitFor(() => expect(slot.inspection.rpcCalls).toContainEqual({ method: "bot_update", input: expect.objectContaining({ ownedProjectIds: [], linkedProjectIds: ["project"], expectedUpdatedAt: bot.updatedAt + 1 }) }));
   });
 
   it("does not reuse a personal or legacy-home worktree", async () => {

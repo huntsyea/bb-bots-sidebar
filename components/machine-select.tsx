@@ -1,17 +1,19 @@
 import { useId } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 
-export function MachineSelect({ hosts, value, onValueChange, disabled = false, connectedOnly = false, label = "Machine" }: {
+export function MachineSelect({ hosts, value, onValueChange, disabled = false, connectedOnly = false, label = "Machine", labelHidden = false }: {
   hosts: { id: string; name: string; connected: boolean }[];
   value: string;
   onValueChange: (value: string) => void;
   disabled?: boolean;
   connectedOnly?: boolean;
   label?: string;
+  /** Keep the label for assistive technology only, when the row already shows one. */
+  labelHidden?: boolean;
 }) {
   const id = useId();
   return <div className="min-w-0 space-y-1">
-    <label htmlFor={id} className="block text-xs font-medium text-muted-foreground">{label}</label>
+    <label htmlFor={id} className={labelHidden ? "sr-only" : "block text-xs font-medium text-muted-foreground"}>{label}</label>
     <Select value={value} onValueChange={onValueChange} disabled={disabled}>
       <SelectTrigger id={id} className="h-8 text-xs"><SelectValue placeholder="Select machine" /></SelectTrigger>
       <SelectContent>

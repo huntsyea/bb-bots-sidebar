@@ -18,7 +18,7 @@ backing BB project or writes `SOUL.md` into a repository.
 
 ## New conversation defaults
 
-In **Edit bot → Bot → New conversations**, choose an optional preferred
+In **Edit bot → New conversations**, choose an optional preferred
 harness, model, reasoning level, and service tier using BB's native picker.
 Permissions follow the project unless you enable **Custom permissions**. The
 pickers use the selected machine's live capabilities; BB reconciles unsupported
@@ -68,8 +68,9 @@ and are not execution workspaces. Agents do not need their physical locations.
 | `MEMORY.md` | Durable facts and preferences; at most 3,000 characters |
 | `settings.json` | Structured bot preferences; a JSON object up to 16,384 characters |
 
-**Edit bot** has three tabs: **Bot**, **Context**, and **Projects**. Context has
-one document picker for SOUL.md, MEMORY.md, and settings.json. Click the avatar
+**Edit bot** is a full page with sections for identity, instructions (SOUL.md),
+memory (MEMORY.md), projects, new conversations, and settings.json. Open it from a
+bot's menu or from **Settings → Bots**. Click the avatar
 for appearance controls, or the small dice beside it to randomize its appearance.
 Its explicit Save commits changes
 together with revision/hash checks; invalid JSON or conflicts never partially save

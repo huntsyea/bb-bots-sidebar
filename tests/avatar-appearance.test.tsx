@@ -14,7 +14,7 @@ import {
   shapePath,
   type BotAvatar,
 } from "../lib/appearance";
-import { bot, personalProjectId, thread } from "./fixtures";
+import { bot, personalProjectId } from "./fixtures";
 
 const app = await loadPluginApp(() => import("../app"));
 afterEach(async () => {
@@ -28,33 +28,6 @@ const base: BotAvatar = { color: "#168b75", shape: "round", expression: "curious
 
 function mountPanel(avatar = base, onChange = vi.fn()) {
   return { ...render(<TooltipProvider><AvatarAppearance avatar={avatar} onChange={onChange} /></TooltipProvider>), onChange };
-}
-
-async function mountSidebar() {
-  const slot = renderSlot(app.threadLists[0]!, {
-    activeThreadId: "main", activeProjectId: "project", isCompactViewport: false,
-    onNavigate: vi.fn(), searchQuery: "",
-  }, {
-    sidebarThreads: {
-      projects: [{ id: "project", name: "Test bot", isPersonal: false, href: "/projects/project", settingsHref: "/projects/project/settings" }],
-      threads: [thread("main", 1000)],
-    },
-    rpc: {
-      bots_list: () => ({
-        personalProjectId, bots: [bot], hosts: [{ id: "host", name: "Local", connected: true }],
-        sections: [], projects: [{ id: "project", name: "Project" }],
-        threadBindings: [{ threadId: "main", botId: bot.id }], warnings: [],
-      }),
-      bot_create: (input: unknown) => {
-        const value = input as { name: string; avatar: BotAvatar };
-        return { ...bot, id: "created", name: value.name, avatar: value.avatar, mainThreadId: null };
-      },
-      bot_update: () => bot,
-      bot_prepare: () => bot,
-    },
-  });
-  await slot.findByText("Test bot");
-  return slot;
 }
 
 it("renders every shape and expression as SVG", () => {
@@ -117,33 +90,41 @@ it("randomizes a full appearance without touching category chrome", () => {
   expect(AVATAR_MOTIONS.map((motion) => motion.id)).toContain(next.motion);
 });
 
-it("does not reroll an existing bot when opening edit or switching tabs", async () => {
-  const slot = await mountSidebar();
-  fireEvent.contextMenu(slot.getByText("Test bot"));
-  fireEvent.click(await slot.findByRole("menuitem", { name: "Edit bot…" }));
-  const dialog = await slot.findByRole("dialog", { name: "Edit bot" });
-  const preview = () => within(dialog).getByRole("img", { name: "Bot preview" });
+const pageOptions = () => ({
+  rpc: {
+    bots_list: () => ({
+      personalProjectId, bots: [bot], hosts: [{ id: "host", name: "Local", connected: true }],
+      sections: [], projects: [{ id: "project", name: "Project" }],
+      threadBindings: [{ threadId: "main", botId: bot.id }], warnings: [],
+    }),
+    bot_update: () => ({ ...bot, updatedAt: 2 }),
+    bot_prepare: () => bot,
+  },
+});
+async function mountPage(subPath: string) {
+  const slot = renderSlot(app.navPanels[0]!, { subPath }, pageOptions());
+  const form = await slot.findByRole("form", { name: subPath === "new" ? "Create bot" : "Edit bot" });
+  return { slot, form, preview: () => within(form).getByRole("img", { name: "Bot preview" }) };
+}
+
+it("does not reroll an existing bot when opening its page or customizing", async () => {
+  const { form, preview } = await mountPage(bot.id);
   expect(preview().getAttribute("data-color")).toBe(bot.avatar.color);
   expect(preview().getAttribute("data-shape")).toBe(bot.avatar.shape);
   expect(preview().getAttribute("data-expression")).toBe(bot.avatar.expression);
   expect(preview().getAttribute("data-motion")).toBe(bot.avatar.motion);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Customize avatar" }));
+  fireEvent.click(within(form).getByRole("button", { name: "Customize appearance" }));
   expect(preview().getAttribute("data-expression")).toBe("curious");
-  fireEvent.click(await slot.findByRole("button", { name: "Happy" }));
+  fireEvent.click(within(within(form).getByRole("group", { name: "Bot appearance" })).getByRole("button", { name: "Happy" }));
   expect(preview().getAttribute("data-expression")).toBe("happy");
-  fireEvent.keyDown(slot.getByRole("dialog", { name: "Bot appearance" }), { key: "Escape" });
-  fireEvent.click(within(dialog).getByRole("tab", { name: "Bot" }));
-  fireEvent.click(within(dialog).getByRole("button", { name: "Customize avatar" }));
+  fireEvent.click(within(form).getByRole("button", { name: "Customize appearance" }));
+  expect(within(form).queryByRole("group", { name: "Bot appearance" })).toBeNull();
   expect(preview().getAttribute("data-expression")).toBe("happy");
   expect(preview().getAttribute("data-shape")).toBe(bot.avatar.shape);
 });
 
-it("rolls a draft once and keeps it while switching editor tabs", async () => {
-  const slot = await mountSidebar();
-  fireEvent.keyDown(slot.getByRole("button", { name: "Create…" }), { key: "ArrowDown" });
-  fireEvent.click(await slot.findByRole("menuitem", { name: "Bot" }));
-  const dialog = await slot.findByRole("dialog", { name: "Create bot" });
-  const preview = () => within(dialog).getByRole("img", { name: "Bot preview" });
+it("rolls a new bot's appearance once and keeps it while the draft is edited", async () => {
+  const { form, preview } = await mountPage("new");
   const first = {
     shape: preview().getAttribute("data-shape"),
     expression: preview().getAttribute("data-expression"),
@@ -155,33 +136,25 @@ it("rolls a draft once and keeps it while switching editor tabs", async () => {
   expect(AVATAR_MOTIONS.map((motion) => motion.id)).toContain(first.motion);
   expect(AVATAR_COLORS).toContain(first.fill);
   expect(preview().querySelector("path[mask]")?.getAttribute("fill")).toBe(first.fill);
-  fireEvent.click(within(dialog).getByRole("tab", { name: /Projects/ }));
-  fireEvent.click(within(dialog).getByRole("tab", { name: "Bot" }));
-  fireEvent.click(within(dialog).getByRole("tab", { name: "Context" }));
+  fireEvent.change(within(form).getByRole("textbox", { name: "Bot name" }), { target: { value: "Scout" } });
+  fireEvent.change(within(form).getByRole("textbox", { name: "SOUL.md" }), { target: { value: "Curious." } });
   expect(preview().getAttribute("data-shape")).toBe(first.shape);
   expect(preview().getAttribute("data-expression")).toBe(first.expression);
   expect(preview().getAttribute("data-motion")).toBe(first.motion);
   expect(preview().getAttribute("data-color")).toBe(first.fill);
 });
 
-it("offers one small dice beside the avatar and saves its result only on explicit Save", async () => {
-  const slot = await mountSidebar();
-  fireEvent.contextMenu(slot.getByText("Test bot"));
-  fireEvent.click(await slot.findByRole("menuitem", { name: "Edit bot…" }));
-  const dialog = await slot.findByRole("dialog", { name: "Edit bot" });
-  const dice = within(dialog).getByRole("button", { name: "Randomize appearance" });
-  expect(dice.parentElement?.querySelector('[aria-label="Customize avatar"]')).toBeTruthy();
-  expect(dice.querySelector("svg")?.getAttribute("width")).toBe("14");
+it("offers one dice beside Customize and saves its result only on explicit Save", async () => {
+  const { slot, form, preview } = await mountPage(bot.id);
+  const dice = within(form).getByRole("button", { name: "Randomize appearance" });
+  expect(dice.parentElement?.querySelector('[aria-label="Customize appearance"]')).toBeTruthy();
   const random = vi.spyOn(Math, "random").mockReturnValue(0);
   try { fireEvent.click(dice); } finally { random.mockRestore(); }
-  const preview = within(dialog).getByRole("img", { name: "Bot preview" });
-  const avatar = { color: preview.getAttribute("data-color"), shape: preview.getAttribute("data-shape"), expression: preview.getAttribute("data-expression"), motion: preview.getAttribute("data-motion") };
+  const avatar = { color: preview().getAttribute("data-color"), shape: preview().getAttribute("data-shape"), expression: preview().getAttribute("data-expression"), motion: preview().getAttribute("data-motion") };
   expect(avatar).not.toEqual(bot.avatar);
   expect(slot.inspection.rpcCalls.some(call => call.method === "bot_update")).toBe(false);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Customize avatar" }));
-  const appearance = await slot.findByRole("dialog", { name: "Bot appearance" });
-  expect(within(appearance).queryByRole("button", { name: "Randomize appearance" })).toBeNull();
-  fireEvent.keyDown(appearance, { key: "Escape" });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Save bot" }));
+  fireEvent.click(within(form).getByRole("button", { name: "Customize appearance" }));
+  expect(within(within(form).getByRole("group", { name: "Bot appearance" })).queryByRole("button", { name: "Randomize appearance" })).toBeNull();
+  fireEvent.click(slot.getByRole("button", { name: "Save bot" }));
   await waitFor(() => expect(slot.inspection.rpcCalls).toContainEqual({ method: "bot_update", input: expect.objectContaining({ avatar }) }));
 });

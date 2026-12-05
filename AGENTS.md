@@ -138,10 +138,15 @@ or reintroduce hover toolbars when making unrelated changes.
 - Bot context contains fixed guidance + SOUL.md + MEMORY.md (full compliant memory).
   Per-bot AGENTS.md is retired; preserve historical text as inactive private data,
   never inject it or offer it as an editable state file. Workspace AGENTS.md still applies.
-- Edit bot is the single editor: Context has one document picker for SOUL.md,
-  MEMORY.md, and settings.json. Avatar click opens a compact appearance popover;
-  one small dice button beside the avatar randomizes the draft. Do not restore
-  separate Appearance/State tabs or a View bot state action.
+- Edit bot is the single editor and is a page, not a dialog (BBP-76): nav panel
+  `bots`, sub-path `<botId>[/<section>]` or `new`, plus a Bots section on the
+  plugin's Settings page. One scrolling form with sections Identity, Instructions
+  (SOUL.md), Memory (MEMORY.md), Projects, New conversations and Advanced
+  (settings.json). Avatar click opens a compact appearance popover; one small dice
+  button beside the avatar randomizes the draft. Do not restore the modal,
+  separate Appearance/State tabs or a View bot state action. Draft rules live in
+  `lib/bot-draft.ts`: drafts persist in sessionStorage only, and a bot changed
+  elsewhere is rebased field by field with conflicts shown, never silently lost.
   Save all changed fields atomically with the original revision and per-file hashes;
   invalid JSON/conflicts keep every draft and never partially save identity/state.
 - New bot drafts randomize color, shape, expression, and idle motion ONCE. Existing

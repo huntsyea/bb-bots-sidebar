@@ -8,17 +8,14 @@ import { bot, personalProjectId, thread } from "./fixtures";
 const app = await loadPluginApp(() => import("../app"));
 afterEach(cleanup);
 
-async function mount() {
+function host() {
   const bots = [
     { ...bot, id: "one", name: "Bot one", sectionId: "first", mainThreadId: "main-one" },
     { ...bot, id: "two", name: "Bot two", sectionId: "first", mainThreadId: "main-two", order: 1 },
     { ...bot, id: "three", name: "Bot three", sectionId: "second", mainThreadId: "main-three", order: 2 },
   ];
   const sections = [{ id: "first", name: "First", order: 0 }, { id: "second", name: "Second", order: 1 }];
-  const slot = renderSlot(app.threadLists[0]!, {
-    activeThreadId: "main-one", activeProjectId: "one", isCompactViewport: false,
-    onNavigate: vi.fn(), searchQuery: "",
-  }, {
+  return {
     sidebarThreads: {
       projects: [{ id: "project", name: "Shared project", isPersonal: false, href: "/projects/project", settingsHref: "/projects/project/settings" }],
       threads: bots.map((bot) => thread(bot.mainThreadId, 100)),
@@ -26,14 +23,25 @@ async function mount() {
     rpc: {
       bots_list: () => ({ bots, sections, personalProjectId, hosts: [{ id: "host", name: "Local", connected: true }], projects: [{ id: "project", name: "Shared project" }], warnings: [], threadBindings: bots.map((bot) => ({ botId: bot.id, threadId: bot.mainThreadId })) }),
       bots_reorder: () => ({ ok: true }),
-      bot_update: () => bots[0],
+      bot_update: () => ({ ...bots[0]!, updatedAt: 2 }),
       bot_prepare: () => bots[0],
       section_update: () => sections[0],
       section_create: () => { const section = { id: "new", name: "New section", order: 2 }; sections.push(section); return section; },
     },
-  });
+  };
+}
+async function mount() {
+  const slot = renderSlot(app.threadLists[0]!, {
+    activeThreadId: "main-one", activeProjectId: "one", isCompactViewport: false,
+    onNavigate: vi.fn(), searchQuery: "",
+  }, host());
   await slot.findByText("Bot one");
   return slot;
+}
+/** Bot one's own page, which the sidebar's "Edit bot…" opens. */
+async function editPage() {
+  const slot = renderSlot(app.navPanels[0]!, { subPath: "one" }, host());
+  return { slot, form: await slot.findByRole("form", { name: "Edit bot" }) };
 }
 
 it("keeps one open-main button and one inline new-chat button; settings remain in the menu/editor", async () => {
@@ -52,46 +60,47 @@ it("keeps one open-main button and one inline new-chat button; settings remain i
   expect(slot.queryByRole("menuitem", { name: "Move up" })).toBeNull();
 });
 
-it("keeps Enter from saving the bot editor and lets SOUL use newlines", async () => {
+it("opens a bot's page from Edit bot and its Projects section from the projects item", async () => {
   const slot = await mount();
   fireEvent.contextMenu(slot.getByText("Bot one"));
   fireEvent.click(await slot.findByRole("menuitem", { name: "Edit bot…" }));
-  const dialog = await slot.findByRole("dialog", { name: "Edit bot" });
-  const name = within(dialog).getByRole("textbox", { name: "Bot name" });
+  fireEvent.contextMenu(slot.getByText("Bot one"));
+  fireEvent.click(await slot.findByRole("menuitem", { name: "Add / manage projects…" }));
+  expect(slot.inspection.navigateCalls).toEqual([
+    { method: "toPluginPanel", path: "bots", options: { subPath: "one" } },
+    { method: "toPluginPanel", path: "bots", options: { subPath: "one/projects" } },
+  ]);
+  expect(slot.queryByRole("dialog")).toBeNull();
+  expect(slot.inspection.rpcCalls.every((call) => call.method === "bots_list")).toBe(true);
+});
+
+it("keeps Enter from saving the bot editor and lets SOUL use newlines", async () => {
+  const { slot, form } = await editPage();
+  const name = within(form).getByRole("textbox", { name: "Bot name" });
   fireEvent.change(name, { target: { value: "Updated bot" } });
   expect(fireEvent.keyDown(name, { key: "Enter" })).toBe(false);
-  fireEvent.click(within(dialog).getByRole("tab", { name: "Context" }));
-  const soul = within(dialog).getByRole("textbox", { name: "SOUL.md" });
+  const soul = within(form).getByRole("textbox", { name: "SOUL.md" });
   expect(fireEvent.keyDown(soul, { key: "Enter" })).toBe(true);
   fireEvent.change(soul, { target: { value: "First line\nSecond line" } });
-  fireEvent.submit(dialog.querySelector("form")!);
+  fireEvent.submit(form);
   expect(slot.inspection.rpcCalls.some((call) => call.method === "bot_update")).toBe(false);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Save bot" }));
+  fireEvent.click(slot.getByRole("button", { name: "Save bot" }));
   await waitFor(() => expect(slot.inspection.rpcCalls).toContainEqual({ method: "bot_update", input: expect.objectContaining({ botId: "one", name: "Updated bot", soul: "First line\nSecond line", expectedUpdatedAt: bot.updatedAt, expectedStateHashes: bot.stateHashes }) }));
 });
 
-it("keeps the editor compact with one panel, retained drafts, and an outside-panel footer", async () => {
-  const slot = await mount();
-  fireEvent.contextMenu(slot.getByText("Bot one"));
-  fireEvent.click(await slot.findByRole("menuitem", { name: "Edit bot…" }));
-  const dialog = await slot.findByRole("dialog", { name: "Edit bot" });
-  expect(within(dialog).getAllByRole("tab")).toHaveLength(3);
-  expect(within(dialog).getAllByRole("tabpanel")).toHaveLength(1);
-  expect(within(dialog).getByRole("textbox", { name: "Starter prompt" })).toBeTruthy();
-  expect(within(dialog).getByRole("img", { name: "Bot preview" }).getAttribute("width")).toBe("48");
-  expect(within(dialog).getByRole("button", { name: "Save bot" }).closest('[role="tabpanel"]')).toBeNull();
-  const setup = within(dialog).getByRole("tab", { name: "Bot" });
-  setup.focus(); fireEvent.keyDown(setup, { key: "ArrowRight" });
-  expect(within(dialog).getByRole("tab", { name: "Context" }).getAttribute("aria-selected")).toBe("true");
-  fireEvent.change(within(dialog).getByRole("textbox", { name: "SOUL.md" }), { target: { value: "Soul draft" } });
-  expect(dialog.querySelectorAll("textarea")).toHaveLength(1);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Customize avatar" }));
-  expect(within(dialog).queryByRole("tab", { name: "Appearance" })).toBeNull();
-  fireEvent.click(await slot.findByRole("button", { name: "Happy" }));
-  fireEvent.keyDown(slot.getByRole("dialog", { name: "Bot appearance" }), { key: "Escape" });
-  fireEvent.click(within(dialog).getByRole("tab", { name: "Context" }));
-  expect((within(dialog).getByRole("textbox", { name: "SOUL.md" }) as HTMLTextAreaElement).value).toBe("Soul draft");
-  fireEvent.click(within(dialog).getByRole("button", { name: "Save bot" }));
+it("shows every part of the bot on one page with the save bar outside the form", async () => {
+  const { slot, form } = await editPage();
+  expect(within(form).queryByRole("tab")).toBeNull();
+  expect(within(form).getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(["Identity", "Instructions", "Memory", "Projects", "New conversations", "Advanced", "Delete bot"]);
+  expect(within(form).getByRole("textbox", { name: "Starter prompt" })).toBeTruthy();
+  expect(within(form).getByRole("img", { name: "Bot preview" }).getAttribute("width")).toBe("48");
+  for (const name of ["SOUL.md", "MEMORY.md", "settings.json"]) expect(within(form).getByRole("textbox", { name })).toBeTruthy();
+  fireEvent.change(within(form).getByRole("textbox", { name: "SOUL.md" }), { target: { value: "Soul draft" } });
+  expect(form.contains(slot.getByRole("button", { name: "Save bot" }))).toBe(false);
+  fireEvent.click(within(form).getByRole("button", { name: "Customize appearance" }));
+  fireEvent.click(within(form).getByRole("button", { name: "Happy" }));
+  expect((within(form).getByRole("textbox", { name: "SOUL.md" }) as HTMLTextAreaElement).value).toBe("Soul draft");
+  fireEvent.click(slot.getByRole("button", { name: "Save bot" }));
   await waitFor(() => expect(slot.inspection.rpcCalls).toContainEqual({ method: "bot_update", input: expect.objectContaining({ soul: "Soul draft", avatar: expect.objectContaining({ expression: "happy" }) }) }));
 });
 
@@ -122,31 +131,27 @@ it("renames sections through the section context menu", async () => {
   await waitFor(() => expect(slot.inspection.rpcCalls).toContainEqual({ method: "section_update", input: { sectionId: "first", name: "Projects" } }));
 });
 
-it("can create a section inside Edit without saving or closing the bot", async () => {
-  const slot = await mount();
-  fireEvent.contextMenu(slot.getByText("Bot one"));
-  fireEvent.click(await slot.findByRole("menuitem", { name: "Edit bot…" }));
-  const dialog = await slot.findByRole("dialog", { name: "Edit bot" });
-  expect(within(dialog).queryByRole("button", { name: "New section…" })).toBeNull();
-  fireEvent.change(within(dialog).getByRole("combobox", { name: "Section" }), { target: { value: "__create_section__" } });
-  expect((within(dialog).getByRole("button", { name: "Save bot" }) as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.change(within(dialog).getByRole("textbox", { name: "New section name" }), { target: { value: "New section" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Add section" }));
-  await waitFor(() => expect((within(dialog).getByRole("combobox", { name: "Section" }) as HTMLSelectElement).value).toBe("new"));
+it("can create a section while editing without saving the bot", async () => {
+  const { slot, form } = await editPage();
+  expect(within(form).queryByRole("button", { name: "New section…" })).toBeNull();
+  fireEvent.change(within(form).getByRole("textbox", { name: "Role" }), { target: { value: "Scout" } });
+  fireEvent.change(within(form).getByRole("combobox", { name: "Section" }), { target: { value: "__create_section__" } });
+  expect((slot.getByRole("button", { name: "Save bot" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(within(form).getByRole("textbox", { name: "New section name" }), { target: { value: "New section" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Add section" }));
+  await waitFor(() => expect((within(form).getByRole("combobox", { name: "Section" }) as HTMLSelectElement).value).toBe("new"));
+  expect((slot.getByRole("button", { name: "Save bot" }) as HTMLButtonElement).disabled).toBe(false);
   expect(slot.inspection.rpcCalls).toContainEqual({ method: "section_create", input: { name: "New section" } });
   expect(slot.inspection.rpcCalls.some((call) => call.method === "bot_update")).toBe(false);
 });
 
 it("cancels Create New without changing the selected section", async () => {
-  const slot = await mount();
-  fireEvent.contextMenu(slot.getByText("Bot one"));
-  fireEvent.click(await slot.findByRole("menuitem", { name: "Edit bot…" }));
-  const dialog = await slot.findByRole("dialog", { name: "Edit bot" });
-  const select = within(dialog).getByRole("combobox", { name: "Section" }) as HTMLSelectElement;
+  const { slot, form } = await editPage();
+  const select = within(form).getByRole("combobox", { name: "Section" }) as HTMLSelectElement;
   expect(select.value).toBe("first");
   fireEvent.change(select, { target: { value: "__create_section__" } });
-  fireEvent.change(within(dialog).getByRole("textbox", { name: "New section name" }), { target: { value: "Not saved" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel section creation" }));
+  fireEvent.change(within(form).getByRole("textbox", { name: "New section name" }), { target: { value: "Not saved" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Cancel section creation" }));
   expect(select.value).toBe("first");
   expect(slot.inspection.rpcCalls.some((call) => call.method === "section_create")).toBe(false);
 });

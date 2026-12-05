@@ -30,9 +30,11 @@ The runtime plugin ID is `bots-sidebar`; its CLI is `bb bots`.
   worktree conversation. Worktree starts seed a fresh worktree in BB's composer.
 - Conversation menus use BB's native actions; archive includes BB's confirmation
   and Undo. Older unassigned Chats appear under the clickable Other count.
-- Edit bot has Bot, Context, and Projects tabs. Context has one document picker;
-  click the avatar to customize it or use its adjacent dice to randomize.
-  Saving is explicit. Per-bot AGENTS.md is retired; workspace AGENTS.md applies.
+- Edit bot is a full page (`/plugins/bots-sidebar/bots/<botId>[/<section>]`, new bot at
+  `bots/new`), also listed under Settings → Plugins → Bots Sidebar → Bots. Its sections are
+  Identity, Instructions, Memory, Projects, New conversations and Advanced. Click the
+  avatar to customize it or use its adjacent dice to randomize. Saving is explicit;
+  an unsaved draft stays in the tab until saved or discarded. Per-bot AGENTS.md is retired; workspace AGENTS.md applies.
 - Bot includes New conversations: optional model and permission defaults,
   checkout/fresh-worktree preference, and a starter prompt. These are editable
   composer seeds, not instructions or forced execution settings. Existing

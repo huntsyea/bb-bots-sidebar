@@ -27,80 +27,86 @@ function props() { if (!composer.props) throw new Error("Missing composer"); ret
 
 async function mount(launchPreset?: LaunchPreset | null, owned = false) {
   let current: BotMetadata = { ...bot, ...(launchPreset === undefined ? {} : { launchPreset }) };
-  const slot = renderSlot(app.threadLists[0]!, { activeThreadId: "main", activeProjectId: "project", isCompactViewport: false, onNavigate: vi.fn(), searchQuery: "" }, {
+  const options = {
     sidebarThreads: { projects: [{ id: "project", name: "Example project", isPersonal: false, href: "/projects/project", settingsHref: "/projects/project/settings" }], threads: [thread("main", 1)] },
     rpc: {
       bots_list: () => ({ bots: [current], hosts: [{ id: "host", name: "Example machine", connected: true }], sections: [], projects: [{ id: "project", name: "Example project" }], threadBindings: [{ botId: bot.id, threadId: "main" }], warnings: [], personalProjectId, projectOwners: owned ? [{ botId: bot.id, projectId: "project" }] : [] }),
       bot_prepare: () => current,
-      bot_update: raw => { const input = rpcContract.bot_update.input.parse(raw); current = { ...current, ...input }; return current; },
+      bot_update: (raw: unknown) => { const input = rpcContract.bot_update.input.parse(raw); current = { ...current, ...input, updatedAt: current.updatedAt + 1 }; return current; },
       conversation_create: () => ({ threadId: "created" }),
     },
-  });
-  await slot.findByText(bot.name);
-  return { slot, change: (patch: Partial<BotMetadata>) => { current = { ...current, ...patch }; } };
+  };
+  const sidebar = async () => {
+    const slot = renderSlot(app.threadLists[0]!, { activeThreadId: "main", activeProjectId: "project", isCompactViewport: false, onNavigate: vi.fn(), searchQuery: "" }, options);
+    await slot.findByText(bot.name);
+    return slot;
+  };
+  /** The bot's own page, where its new-conversation defaults are edited. */
+  const edit = async () => {
+    const slot = renderSlot(app.navPanels[0]!, { subPath: bot.id }, options);
+    return { slot, form: await slot.findByRole("form", { name: "Edit bot" }) };
+  };
+  return { sidebar, edit, change: (patch: Partial<BotMetadata>) => { current = { ...current, ...patch }; } };
 }
-async function edit(slot: Awaited<ReturnType<typeof mount>>["slot"]) {
-  fireEvent.contextMenu(slot.getByText(bot.name));
-  fireEvent.click(await slot.findByRole("menuitem", { name: "Edit bot…" }));
-  return await slot.findByRole("dialog", { name: "Edit bot" });
+const updates = (slot: { inspection: { rpcCalls: Array<{ method: string; input?: unknown }> } }) => slot.inspection.rpcCalls.filter(call => call.method === "bot_update");
+async function save(slot: Awaited<ReturnType<Awaited<ReturnType<typeof mount>>["edit"]>>["slot"]) {
+  fireEvent.click(slot.getByRole("button", { name: "Save bot" }));
+  await waitFor(() => expect(slot.queryByRole("button", { name: "Save bot" })).toBeNull());
 }
 
 it("keeps old bots on project defaults and validates an incomplete preferred model before any write", async () => {
-  const { slot } = await mount();
-  const dialog = await edit(slot);
-  expect(within(dialog).queryByTestId("bb-provider-model-picker")).toBeNull();
-  fireEvent.click(within(dialog).getByRole("checkbox", { name: "Use a preferred model" }));
-  expect(within(dialog).getByTestId("bb-provider-model-picker").getAttribute("data-routing-id")).toBe("host");
-  fireEvent.click(within(dialog).getByRole("button", { name: "Save bot" }));
-  expect((await within(dialog).findByRole("alert")).textContent).toContain("Choose a harness");
-  expect(slot.inspection.rpcCalls.some(call => call.method === "bot_update")).toBe(false);
+  const { slot, form } = await (await mount()).edit();
+  expect(within(form).queryByTestId("bb-provider-model-picker")).toBeNull();
+  fireEvent.click(within(form).getByRole("checkbox", { name: "Use a preferred model" }));
+  expect(within(form).getByTestId("bb-provider-model-picker").getAttribute("data-routing-id")).toBe("host");
+  fireEvent.click(slot.getByRole("button", { name: "Save bot" }));
+  expect((await slot.findByRole("alert")).textContent).toContain("Choose a harness");
+  expect(updates(slot)).toHaveLength(0);
 });
 
-it("saves native model selections and a multiline prompt explicitly, retaining drafts across tabs", async () => {
-  const { slot } = await mount(); const dialog = await edit(slot);
-  fireEvent.click(within(dialog).getByRole("checkbox", { name: "Use a preferred model" }));
-  fireEvent.change(within(dialog).getByLabelText("Provider ID"), { target: { value: "test-harness" } });
-  fireEvent.change(within(dialog).getByLabelText("Model"), { target: { value: "review-model" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Apply execution selection" }));
-  fireEvent.change(within(dialog).getByLabelText("Starter prompt"), { target: { value: preset.initialPrompt } });
-  expect(fireEvent.keyDown(within(dialog).getByLabelText("Starter prompt"), { key: "Enter" })).toBe(true);
-  fireEvent.change(within(dialog).getByLabelText("Project workspace"), { target: { value: "worktree" } });
-  fireEvent.click(within(dialog).getByRole("tab", { name: "Context" }));
-  fireEvent.click(within(dialog).getByRole("tab", { name: "Bot" }));
-  expect(within(dialog).getByRole<HTMLTextAreaElement>("textbox", { name: "Starter prompt" }).value).toBe(preset.initialPrompt);
-  expect(slot.inspection.rpcCalls.some(call => call.method === "bot_update")).toBe(false);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Save bot" }));
-  await waitFor(() => expect(slot.queryByRole("dialog")).toBeNull());
-  expect(slot.inspection.rpcCalls.find(call => call.method === "bot_update")?.input).toMatchObject({ launchPreset: { ...preset, execution: { providerId: "test-harness", model: "review-model", reasoningLevel: "medium", permissionMode: null } } });
+it("saves native model selections and a multiline prompt explicitly", async () => {
+  const { slot, form } = await (await mount()).edit();
+  fireEvent.click(within(form).getByRole("checkbox", { name: "Use a preferred model" }));
+  fireEvent.change(within(form).getByLabelText("Provider ID"), { target: { value: "test-harness" } });
+  fireEvent.change(within(form).getByLabelText("Model"), { target: { value: "review-model" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Apply execution selection" }));
+  fireEvent.change(within(form).getByLabelText("Starter prompt"), { target: { value: preset.initialPrompt } });
+  expect(fireEvent.keyDown(within(form).getByLabelText("Starter prompt"), { key: "Enter" })).toBe(true);
+  fireEvent.change(within(form).getByLabelText("Project workspace"), { target: { value: "worktree" } });
+  expect(slot.getByText("Unsaved changes: New conversation defaults")).toBeTruthy();
+  expect(updates(slot)).toHaveLength(0);
+  await save(slot);
+  expect(updates(slot)[0]?.input).toMatchObject({ launchPreset: { ...preset, execution: { providerId: "test-harness", model: "review-model", reasoningLevel: "medium", permissionMode: null } } });
 });
 
 it("lets an existing preset be reset to inherited defaults", async () => {
-  const { slot } = await mount(preset); const dialog = await edit(slot);
-  fireEvent.click(within(dialog).getByRole("checkbox", { name: "Use a preferred model" }));
-  fireEvent.change(within(dialog).getByLabelText("Starter prompt"), { target: { value: "" } });
-  fireEvent.change(within(dialog).getByLabelText("Project workspace"), { target: { value: "checkout" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Save bot" }));
-  await waitFor(() => expect(slot.queryByRole("dialog")).toBeNull());
-  expect(slot.inspection.rpcCalls.find(call => call.method === "bot_update")?.input).toMatchObject({ launchPreset: null });
+  const { slot, form } = await (await mount(preset)).edit();
+  fireEvent.click(within(form).getByRole("checkbox", { name: "Use a preferred model" }));
+  fireEvent.change(within(form).getByLabelText("Starter prompt"), { target: { value: "" } });
+  fireEvent.change(within(form).getByLabelText("Project workspace"), { target: { value: "checkout" } });
+  await save(slot);
+  expect(updates(slot)[0]?.input).toMatchObject({ launchPreset: null });
 });
 
 it("makes permission overrides explicit and passes the selected mode to new conversations", async () => {
-  const { slot } = await mount(preset); const dialog = await edit(slot);
-  expect(within(dialog).queryByLabelText("Permission mode")).toBeNull();
-  fireEvent.click(within(dialog).getByRole("checkbox", { name: "Custom permissions" }));
-  const picker = within(dialog).getByLabelText("Permission mode");
+  const mounted = await mount(preset);
+  const { slot: page, form } = await mounted.edit();
+  expect(within(form).queryByLabelText("Permission mode")).toBeNull();
+  fireEvent.click(within(form).getByRole("checkbox", { name: "Custom permissions" }));
+  const picker = within(form).getByLabelText("Permission mode");
   expect(picker.getAttribute("data-provider-id")).toBe("test-harness");
   expect(picker.getAttribute("data-routing-id")).toBe("host");
   fireEvent.change(picker, { target: { value: "auto" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Save bot" }));
-  await waitFor(() => expect(slot.queryByRole("dialog")).toBeNull());
+  await save(page);
+  page.unmount();
+  const slot = await mounted.sidebar();
   fireEvent.click(slot.getByRole("button", { name: `New conversation with ${bot.name}` }));
   await slot.findByRole("dialog", { name: "New conversation" });
   expect(props().defaultPermissionMode).toBe("auto");
 });
 
 it.each([false, true])("seeds fresh conversations without overriding ownership or later user choices (owned=%s)", async owned => {
-  const { slot, change } = await mount(preset, owned);
+  const { sidebar, change } = await mount(preset, owned); const slot = await sidebar();
   fireEvent.click(slot.getByRole("button", { name: `New conversation with ${bot.name}` }));
   await slot.findByRole("dialog", { name: owned ? "New conversation in worktree" : "New conversation" });
   expect(props()).toMatchObject({ defaultProviderId: "test-harness", defaultModel: "review-model", defaultReasoningLevel: "deep", defaultServiceTier: "priority", initialPrompt: preset.initialPrompt, defaultProjectId: owned ? "project" : personalProjectId });
@@ -117,7 +123,7 @@ it.each([false, true])("seeds fresh conversations without overriding ownership o
 });
 
 it("keeps an explicit checkout action a checkout even when the bot prefers worktrees", async () => {
-  const { slot } = await mount(preset, true);
+  const slot = await (await mount(preset, true)).sidebar();
   fireEvent.contextMenu(slot.getByText(bot.name));
   fireEvent.click(await slot.findByRole("menuitem", { name: "New conversation in project…" }));
   await slot.findByRole("dialog", { name: "New conversation in project" });
@@ -126,7 +132,7 @@ it("keeps an explicit checkout action a checkout even when the bot prefers workt
 });
 
 it("does not apply a new-conversation preset to forks", async () => {
-  const { slot } = await mount(preset, true);
+  const slot = await (await mount(preset, true)).sidebar();
   fireEvent.click(slot.getByRole("button", { name: `Expand conversations for ${bot.name}` }));
   fireEvent.contextMenu(slot.getByText("Conversation main"));
   fireEvent.click(await slot.findByRole("menuitem", { name: "Fork in same environment…" }));

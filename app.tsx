@@ -13,36 +13,25 @@ import {
   ThreadTitle,
   experimental_useSidebarThreadSplit,
   experimental_useSidebarThreads,
-  useRealtime,
-  useRealtimeConnectionState,
   useRpc,
   useBbNavigate,
   useBbContext,
 } from "@get-bb/plugin-sdk/app";
 import type {
-  NewThreadRequest,
   PluginSidebarThread,
   BbNavigate,
   PluginThreadListProps,
 } from "@get-bb/plugin-sdk/app";
-import type { BotAvatar, BotMetadata, BotSection, ProjectOwner, rpcContract } from "./contract";
+import type { BotMetadata, BotSection, rpcContract } from "./contract";
 import { orderedBotConversationTree, conversationOwners, conversationTree } from "./lib/conversations";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { RenameConversationDialog } from "@/components/rename-conversation-dialog";
 import { SidebarConversationStatus } from "@/components/sidebar-conversation-status";
 import { BotActivityBadge } from "@/components/bot-activity-badge";
 import { ConversationArchiveButton } from "@/components/conversation-archive-button";
 import { BotNewConversationButton } from "@/components/bot-new-conversation-button";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { ResizableChats } from "@/components/resizable-chats";
 import { useSidebarTabsHost } from "@/components/sidebar-mode-tabs";
 import { modeForProvider } from "./lib/sidebar-mode";
@@ -54,36 +43,18 @@ import type { ConversationTarget } from "@/components/conversation-dialog";
 import { AssignConversationDialog } from "@/components/assign-conversation-dialog";
 import * as ContextMenu from "@radix-ui/react-context-menu";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import * as Popover from "@radix-ui/react-popover";
-import { MachineSelect } from "./components/machine-select";
-import { BotProjectsPanel } from "./components/bot-projects-panel";
 import { ProjectCreateDialog } from "./components/project-create-dialog";
 import type { ProjectCreationActions } from "./components/project-create-form";
 import { usePortalScopeProps } from "./lib/portal-scope";
 import { conversationLaunchProjectId, ownedConversationProjectId, projectLaunchEnvironment, worktreeLaunchEnvironment, worktreeLaunchHostId } from "./lib/worktree-launch";
-import { randomAvatar } from "./lib/appearance";
-import { AvatarAppearance } from "./components/avatar-appearance";
-import { BotIcon } from "./components/bot-icon";
 import { SidebarBotIcon } from "./components/sidebar-bot-icon";
-import { MEMORY_MAX_CHARS } from "./lib/memory-limit";
-import { emptyLaunchPreset, launchPresetSchema, type LaunchPreset } from "./lib/launch-preset";
-import { LaunchPresetEditor } from "./components/launch-preset-editor";
+import { useBotData, type ProjectOption } from "./hooks/use-bot-data";
+import { BotsPage, BotsPageSidebar, BotsSettingsSection, useBotsPageTitle } from "./components/bots-page";
+import { BOTS_PANEL_PATH, botSubPath, NEW_BOT_SUBPATH } from "./lib/bots-page";
+import type { EditorSection } from "./lib/bot-draft";
 import "./style.css";
 
 const MENU_ITEM_CLASS = "bot-menu-item cursor-default select-none rounded-sm px-2 py-1.5 text-xs outline-none data-[disabled]:opacity-40";
-
-type HostOption = { id: string; name: string; connected: boolean };
-type ProjectOption = { id: string; name: string };
-type BotEditFields = Pick<BotMetadata, "hostId" | "name" | "role" | "avatar" | "sectionId" | "linkedProjectIds" | "soul" | "settings" | "launchPreset"> & { ownedProjectIds: string[]; memory?: string };
-type ProjectRole = "none" | "member" | "owner";
-type EditorTab = "setup" | "context" | "projects";
-type EditorTarget =
-  | { kind: "create" }
-  | { kind: "edit"; metadata: BotMetadata; projectOwners: ProjectOwner[]; tab?: EditorTab };
-
-function ownedProjectIdsFor(botId: string, owners: ProjectOwner[]): string[] {
-  return owners.filter((owner) => owner.botId === botId).map((owner) => owner.projectId);
-}
 
 function isPersonalOrLegacyHome(projectId: string, bot: BotMetadata, personalProjectId: string | null): boolean {
   return projectId === personalProjectId || projectId === bot.legacyHomeProjectId;
@@ -115,204 +86,6 @@ function TinyIcon({ name }: { name: "chevron" | "plus" | "edit" | "folder" | "hi
       {name === "main" ? <path d="M10 3.5 12 7l4 .7-2.8 2.9.5 4.1L10 13l-3.7 1.7.5-4.1L4 7.7 8 7l2-3.5Z" /> : null}
     </svg>
   );
-}
-
-function useBotData() {
-  const rpc = useRpc<typeof rpcContract>();
-  const [bots, setBots] = useState<BotMetadata[]>([]);
-  const [hosts, setHosts] = useState<HostOption[]>([]);
-  const [sections, setSections] = useState<BotSection[]>([]);
-  const [projects, setProjects] = useState<ProjectOption[]>([]);
-  const [threadBindings, setThreadBindings] = useState<Array<{ threadId: string; botId: string }>>([]);
-  const [warnings, setWarnings] = useState<string[]>([]);
-  const [personalProjectId, setPersonalProjectId] = useState<string | null>(null);
-  const [projectOwners, setProjectOwners] = useState<ProjectOwner[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const refreshSequence = useRef(0);
-  const connectionState = useRealtimeConnectionState();
-  const previousConnection = useRef(connectionState);
-  const refresh = useCallback(() => {
-    const sequence = ++refreshSequence.current;
-    return rpc.call("bots_list").then(
-      (result) => {
-        if (sequence !== refreshSequence.current) return result;
-        setBots(result.bots);
-        setHosts(result.hosts);
-        setSections(result.sections);
-        setProjects(result.projects);
-        setThreadBindings(result.threadBindings);
-        setWarnings(result.warnings);
-        setPersonalProjectId(result.personalProjectId);
-        setProjectOwners(result.projectOwners ?? []);
-        setLoaded(true);
-        setError(null);
-        return result;
-      },
-      (cause) => {
-        if (sequence !== refreshSequence.current) return;
-        setLoaded(true);
-        setError(cause instanceof Error ? cause.message : String(cause));
-      },
-    );
-  }, [rpc]);
-  useEffect(() => { void refresh(); return () => { refreshSequence.current++; }; }, [refresh]);
-  useEffect(() => {
-    if (connectionState === "connected" && previousConnection.current !== "connected") void refresh();
-    previousConnection.current = connectionState;
-  }, [connectionState, refresh]);
-  useRealtime("project-bots-changed", refresh);
-  return { rpc, bots, hosts, sections, projects, threadBindings, warnings, personalProjectId, projectOwners, loaded, error, refresh };
-}
-
-function BotEditor({ target, hosts, sections, projects, bots, projectOwners, onClose, onCreate, onUpdate, onCreateSection, onCreateProject, onBrowseProjects }: ProjectCreationActions & {
-  target: EditorTarget; hosts: HostOption[]; sections: BotSection[]; projects: ProjectOption[]; bots: BotMetadata[]; projectOwners: ProjectOwner[]; onClose: () => void;
-  onCreateSection: (name: string) => Promise<BotSection>;
-  onCreate: (value: BotEditFields & { hostId: string }) => Promise<void>;
-  onUpdate: (value: BotEditFields) => Promise<void>;
-}) {
-  const editing = target.kind === "edit";
-  const botId = editing ? target.metadata.id : null;
-  const [name, setName] = useState(editing ? target.metadata.name : "");
-  const [role, setRole] = useState(editing ? target.metadata.role : "Assistant");
-  const [hostId, setHostId] = useState(editing ? target.metadata.hostId : hosts.find((host) => host.connected)?.id ?? hosts[0]?.id ?? "");
-  const [memory, setMemory] = useState(editing ? target.metadata.memory : "");
-  const [launchPreset, setLaunchPreset] = useState<LaunchPreset>(() => editing && target.metadata.launchPreset ? target.metadata.launchPreset : emptyLaunchPreset());
-  const [settingsText, setSettingsText] = useState(() => `${JSON.stringify(editing ? target.metadata.settings : {}, null, 2)}\n`);
-  const [stateFile, setStateFile] = useState<"SOUL.md" | "MEMORY.md" | "settings.json">("SOUL.md");
-  const portalScope = usePortalScopeProps();
-  const initialOwners = editing ? target.projectOwners : projectOwners;
-  const [owners] = useState(initialOwners);
-  const [botNames] = useState(() => new Map(bots.map((bot) => [bot.id, bot.name])));
-  const [ownedProjectIds, setOwnedProjectIds] = useState<string[]>(() => botId ? ownedProjectIdsFor(botId, initialOwners) : []);
-  const [linkedProjectIds, setLinkedProjectIds] = useState<string[]>(() => {
-    const linked = editing ? target.metadata.linkedProjectIds : [];
-    return [...new Set([...linked, ...ownedProjectIdsFor(botId ?? "", initialOwners)])];
-  });
-  const [projectPending, setProjectPending] = useState(false);
-  const [projectDraft, setProjectDraft] = useState(false);
-  const [sectionId, setSectionId] = useState<string | null>(editing ? target.metadata.sectionId : null);
-  const [soul, setSoul] = useState(editing ? target.metadata.soul : "");
-  const [sectionDraft, setSectionDraft] = useState<string | null>(null);
-  const [createdSections, setCreatedSections] = useState<BotSection[]>([]);
-  const sectionOptions = [...sections, ...createdSections.filter((created) => !sections.some((section) => section.id === created.id))];
-  const [avatar, setAvatar] = useState<BotAvatar>(() => editing ? target.metadata.avatar : randomAvatar());
-  const [pending, setPending] = useState(false);
-  const saving = useRef(false);
-  const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<EditorTab>(editing ? target.tab ?? "setup" : "setup");
-  const tabsId = useId();
-  const tabs = [{ id: "setup", label: "Bot" }, { id: "context", label: "Context" }, { id: "projects", label: `Projects${linkedProjectIds.length ? ` · ${linkedProjectIds.length}` : ""}` }] as const;
-  function setProjectRole(projectId: string, next: ProjectRole) {
-    const otherOwner = owners.find((owner) => owner.projectId === projectId && owner.botId !== botId);
-    if (next === "owner" && otherOwner) return;
-    setLinkedProjectIds((current) => next === "none" ? current.filter((id) => id !== projectId) : current.includes(projectId) ? current : [...current, projectId]);
-    setOwnedProjectIds((current) => next === "owner" ? (current.includes(projectId) ? current : [...current, projectId]) : current.filter((id) => id !== projectId));
-  }
-  async function createSection() {
-    if (pending || !sectionDraft?.trim()) return;
-    setPending(true); setError(null);
-    try {
-      const section = await onCreateSection(sectionDraft.trim());
-      setCreatedSections((current) => [...current, section]);
-      setSectionId(section.id); setSectionDraft(null);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
-    finally { setPending(false); }
-  }
-  function closeEditor() {
-    if (saving.current || pending || projectPending) return;
-    const stateDirty = editing && (memory !== target.metadata.memory || settingsText !== `${JSON.stringify(target.metadata.settings, null, 2)}\n` || JSON.stringify(launchPreset) !== JSON.stringify(target.metadata.launchPreset ?? emptyLaunchPreset()));
-    if (!stateDirty || window.confirm("Discard unsaved bot state changes?")) onClose();
-  }
-  async function submit() {
-    if (saving.current || pending || projectPending || projectDraft || sectionDraft !== null) return;
-    saving.current = true; setPending(true); setError(null);
-    try {
-      const preset = launchPresetSchema.safeParse(launchPreset);
-      if (!preset.success) { setTab("setup"); throw new Error(preset.error.issues[0]?.message ?? "Check the new conversation defaults."); }
-      let parsed: unknown;
-      try { parsed = JSON.parse(settingsText, (_key, value: unknown) => { if (typeof value === "number" && !Number.isFinite(value)) throw new Error("Settings numbers must be finite"); return value; }); }
-      catch { setTab("context"); setStateFile("settings.json"); throw new Error("settings.json must contain valid JSON. Your draft is kept."); }
-      if (!parsed || Array.isArray(parsed) || typeof parsed !== "object") { setTab("context"); setStateFile("settings.json"); throw new Error("settings.json must contain a JSON object. Your draft is kept."); }
-      if (`${JSON.stringify(parsed, null, 2)}\n`.length > 16384) { setTab("context"); setStateFile("settings.json"); throw new Error("settings.json is too large (maximum 16384 characters). Your draft is kept."); }
-      const memoryChanged = !editing || memory !== target.metadata.memory;
-      if (memoryChanged && memory.length > MEMORY_MAX_CHARS) { setTab("context"); setStateFile("MEMORY.md"); throw new Error("MEMORY.md must be at most 3000 characters. Shorten your draft before saving; it has been kept."); }
-      const fields = { hostId, name: name.trim(), role: role.trim(), avatar, sectionId, soul, ...(memoryChanged ? { memory } : {}), settings: parsed as BotMetadata["settings"], linkedProjectIds, ownedProjectIds, launchPreset: preset.data.execution || preset.data.initialPrompt || preset.data.workspace !== "checkout" ? preset.data : null };
-      if (target.kind === "edit") await onUpdate(fields);
-      else await onCreate({ ...fields, hostId });
-      onClose();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); } finally { saving.current = false; setPending(false); }
-  }
-  return <Dialog open onOpenChange={(open) => { if (!open) closeEditor(); }}>
-    <DialogContent className="bot-editor-dialog flex max-h-[85dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
-      <form className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => event.preventDefault()} onKeyDown={(event) => { if (event.key === "Enter" && event.target instanceof HTMLInputElement) { event.preventDefault(); event.stopPropagation(); } }}>
-        <DialogHeader className="shrink-0 px-4 pt-4 pr-10 pb-3">
-          <DialogTitle>{editing ? "Edit bot" : "Create bot"}</DialogTitle>
-          <DialogDescription>An identity, private state, and optional linked projects.</DialogDescription>
-        </DialogHeader>
-        <div className="flex shrink-0 items-end gap-3 px-4 pb-3">
-          <div className="flex shrink-0 items-center gap-0.5">
-            <Popover.Root>
-              <Popover.Trigger asChild><button type="button" disabled={pending} className="flex size-14 shrink-0 items-center justify-center rounded-lg hover:bg-state-hover" aria-label="Customize avatar" title="Customize appearance"><BotIcon avatar={avatar} size={48} label="Bot preview" /></button></Popover.Trigger>
-              <Popover.Portal><Popover.Content {...portalScope} aria-label="Bot appearance" align="start" sideOffset={6} className="z-50 max-h-[60vh] w-72 max-w-[calc(100vw-24px)] overflow-y-auto rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-md">
-                <fieldset disabled={pending}><AvatarAppearance avatar={avatar} onChange={setAvatar} showRandomize={false} /></fieldset>
-              </Popover.Content></Popover.Portal>
-            </Popover.Root>
-            <Tooltip><TooltipTrigger asChild><Button type="button" size="icon" variant="ghost" className="h-6 w-6 shrink-0 text-muted-foreground" disabled={pending} aria-label="Randomize appearance" onClick={() => setAvatar(randomAvatar())}>
-              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="3" width="18" height="18" rx="4" /><g fill="currentColor" stroke="none"><circle cx="8" cy="8" r="1.5" /><circle cx="16" cy="8" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="8" cy="16" r="1.5" /><circle cx="16" cy="16" r="1.5" /></g></svg>
-            </Button></TooltipTrigger><TooltipContent>Randomize appearance</TooltipContent></Tooltip>
-          </div>
-          <div className="grid min-w-0 flex-1 grid-cols-2 gap-3">
-            <label className="min-w-0 space-y-1 text-xs font-medium text-muted-foreground">Bot name<Input autoFocus className="h-8" value={name} maxLength={120} onChange={(event) => setName(event.target.value)} placeholder="Research bot" /></label>
-            <label className="min-w-0 space-y-1 text-xs font-medium text-muted-foreground">Role<Input className="h-8" value={role} maxLength={80} onChange={(event) => setRole(event.target.value)} placeholder="Assistant" /></label>
-          </div>
-        </div>
-        <div role="tablist" aria-label="Bot settings" className="flex shrink-0 gap-1 border-b border-border px-4" onKeyDown={(event) => {
-          if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-          event.preventDefault(); event.stopPropagation();
-          const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
-          const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-          const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
-          setTab(tabs[next]!.id); buttons[next]?.focus();
-        }}>
-          {tabs.map((entry) => <button key={entry.id} id={`${tabsId}-${entry.id}`} type="button" role="tab" aria-selected={tab === entry.id} aria-controls={`${tabsId}-panel`} tabIndex={tab === entry.id ? 0 : -1} className="min-w-0 flex-1 truncate rounded-t px-1.5 py-2 text-[11px] font-medium text-muted-foreground hover:bg-state-hover aria-selected:bg-state-active aria-selected:text-foreground" onClick={() => setTab(entry.id)}>{entry.label}</button>)}
-        </div>
-        <div id={`${tabsId}-panel`} role="tabpanel" aria-labelledby={`${tabsId}-${tab}`} className="bot-editor-panel h-60 min-h-0 overflow-y-auto px-4 py-3">
-          {tab === "setup" ? <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="block space-y-1 text-xs font-medium text-muted-foreground">Section<select className="h-8 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground" value={sectionDraft !== null ? "__create_section__" : sectionId ?? ""} onChange={(event) => {
-                  if (event.target.value === "__create_section__") setSectionDraft("");
-                  else { setSectionId(event.target.value || null); setSectionDraft(null); }
-                }}><option value="">Main</option>{sectionOptions.map((section) => <option key={section.id} value={section.id}>{section.name}</option>)}<option value="__create_section__">Create New…</option></select></label>
-                {sectionDraft !== null ? <div className="space-y-1">
-                  <Input autoFocus className="h-8" aria-label="New section name" value={sectionDraft} maxLength={80} onChange={(event) => setSectionDraft(event.target.value)} />
-                  <div className="flex items-center gap-2"><Button type="button" size="sm" disabled={pending || !sectionDraft.trim()} onClick={() => void createSection()}>Add section</Button><button type="button" aria-label="Cancel section creation" className="text-[11px] text-muted-foreground hover:text-foreground" disabled={pending} onClick={() => setSectionDraft(null)}>Cancel</button></div>
-                </div> : null}
-              </div>
-              <MachineSelect hosts={hosts} value={hostId} onValueChange={setHostId} disabled={pending} />
-            </div>
-            <p className="text-[11px] text-muted-foreground">State is stored privately in BB. Machine is the default for new conversations.</p>
-            <LaunchPresetEditor value={launchPreset} onChange={setLaunchPreset} hostId={hostId} disabled={pending} />
-          </div> : null}
-          {tab === "context" ? <div className="flex h-full min-h-0 flex-col gap-2">
-            <div className="flex shrink-0 items-center justify-between gap-2">
-              <select aria-label="Context document" className="h-7 min-w-0 rounded border border-input bg-background px-2 text-xs text-foreground" value={stateFile} onChange={(event) => setStateFile(event.target.value as typeof stateFile)}>
-                <option value="SOUL.md">Instructions · SOUL.md</option><option value="MEMORY.md">Memory · MEMORY.md</option><option value="settings.json">Settings · settings.json</option>
-              </select>
-              <span className="text-[10px] text-muted-foreground">{(stateFile === "SOUL.md" ? soul : stateFile === "MEMORY.md" ? memory : settingsText).length}/{stateFile === "SOUL.md" ? 4096 : stateFile === "MEMORY.md" ? MEMORY_MAX_CHARS : 16384}</span>
-            </div>
-            <textarea aria-label={stateFile} className="min-h-24 w-full flex-1 resize-none rounded-md border border-input bg-background px-3 py-2 font-mono text-xs text-foreground" value={stateFile === "SOUL.md" ? soul : stateFile === "MEMORY.md" ? memory : settingsText} maxLength={stateFile === "SOUL.md" ? 4096 : stateFile === "MEMORY.md" ? undefined : 16384} disabled={pending} spellCheck={stateFile === "SOUL.md"} onKeyDown={(event) => event.stopPropagation()} onKeyUp={(event) => event.stopPropagation()} onChange={(event) => stateFile === "SOUL.md" ? setSoul(event.target.value) : stateFile === "MEMORY.md" ? setMemory(event.target.value) : setSettingsText(event.target.value)} placeholder={stateFile === "SOUL.md" ? "Personality, perspective, and communication style." : undefined} />
-            {stateFile === "MEMORY.md" && memory.length > MEMORY_MAX_CHARS ? <p role="status" className="text-xs text-destructive">Memory exceeds 3000 characters. Shorten it before saving a memory change. Existing text is kept.</p> : null}
-            <p className="shrink-0 text-[10px] text-muted-foreground">Private to this bot. Saved together with the bot; don’t store credentials here.</p>
-          </div> : null}
-          <div hidden={tab !== "projects"}><BotProjectsPanel projects={projects} owners={owners} botNames={botNames} botId={botId} botName={name} hostId={hostId} hosts={hosts} linkedProjectIds={linkedProjectIds} ownedProjectIds={ownedProjectIds} onRoleChange={setProjectRole} onBusyChange={setProjectPending} onDraftChange={setProjectDraft} onCreateProject={onCreateProject} onBrowseProjects={onBrowseProjects} /></div>
-        </div>
-        {error ? <p role="alert" className="max-h-20 shrink-0 overflow-y-auto px-4 pb-2 text-xs text-destructive">{error}</p> : null}
-        <DialogFooter className="shrink-0 border-t border-border px-4 py-3"><Button type="button" variant="ghost" disabled={pending || projectPending} onClick={closeEditor}>Cancel</Button><Button type="button" onClick={() => void submit()} disabled={pending || projectPending || projectDraft || sectionDraft !== null || !name.trim() || (!editing && !hostId)}>{pending ? "Saving..." : editing ? "Save bot" : "Create bot"}</Button></DialogFooter>
-      </form>
-    </DialogContent>
-  </Dialog>;
 }
 
 type MenuItem = { label: string; action: () => void; disabled?: boolean };
@@ -455,7 +228,7 @@ function BotGroup({
   navigate: BbNavigate;
   topicsVisible: boolean;
   onToggleTopics: () => void;
-  onEdit: (tab?: EditorTab) => void;
+  onEdit: (section?: EditorSection) => void;
   onVisibilityChange: (hidden: boolean) => void;
   onDelete: () => void;
   hidden: boolean;
@@ -617,7 +390,6 @@ function BotsSidebar({ activeThreadId, onNavigate, panel }: Pick<PluginThreadLis
     try { localStorage.setItem(SHOW_CHATS_KEY, String(next)); } catch { /* preference is best-effort */ }
   };
   const chatsOtherId = useId();
-  const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [showHidden, setShowHidden] = useState(false);
   const [addingSection, setAddingSection] = useState(false);
   const [creatingProject, setCreatingProject] = useState(false);
@@ -780,18 +552,15 @@ function BotsSidebar({ activeThreadId, onNavigate, panel }: Pick<PluginThreadLis
     } finally { preparing.current = false; }
   }
 
-  async function editBot(bot: BotMetadata, tab: EditorTab = "setup") {
-    // Read fresh private state and hashes before opening the explicit-save editor.
-    const prepared = await rpc.call("bot_prepare", { botId: bot.id });
-    if (!prepared.stateReady) throw new Error("Prepare the bot’s private state before editing.");
-    const snapshot = await refresh();
-    if (!snapshot) throw new Error("Could not read current project roles. Try again.");
-    const current = snapshot.bots.find((entry) => entry.id === bot.id);
-    if (!current) throw new Error("Bot no longer exists.");
-    // Roles live outside BotMetadata. Capture them from a fresh list before
-    // mounting the draft, otherwise fresh metadata + stale roles could release
-    // an ownership claim the user never saw.
-    setEditor({ kind: "edit", metadata: current.updatedAt >= prepared.updatedAt ? current : prepared, projectOwners: snapshot.projectOwners ?? [], tab });
+  // Bots are created and edited on their own page (components/bots-page.tsx).
+  function editBot(bot: BotMetadata, section?: EditorSection) {
+    navigate.toPluginPanel(BOTS_PANEL_PATH, { subPath: botSubPath(bot.id, section) });
+    onNavigate();
+  }
+  function createBot() {
+    setAddingSection(false);
+    navigate.toPluginPanel(BOTS_PANEL_PATH, { subPath: NEW_BOT_SUBPATH });
+    onNavigate();
   }
 
   function openLinked(bot: BotMetadata, kind: "project" | "worktree", thread?: PluginSidebarThread) {
@@ -800,8 +569,8 @@ function BotsSidebar({ activeThreadId, onNavigate, panel }: Pick<PluginThreadLis
     const preferredMain = main && bot.linkedProjectIds.includes(main.projectId) ? main : undefined;
     const projectId = conversationLaunchProjectId(workProjects, thread, preferredMain);
     if (!projectId) {
-      setActionError("Choose a work project for this conversation. Manage this bot’s projects in Edit bot.");
-      run(() => editBot(bot)); return;
+      toast.message("Choose a work project for this conversation.", { description: "Link one under Projects, then start the conversation." });
+      editBot(bot, "projects"); return;
     }
     const hostId = worktreeLaunchHostId(bot, thread, main);
     const environment = kind === "project" ? projectLaunchEnvironment(hostId) : worktreeLaunchEnvironment(hostId);
@@ -839,7 +608,7 @@ function BotsSidebar({ activeThreadId, onNavigate, panel }: Pick<PluginThreadLis
             </button>
           ) : <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Bots</span>}
           <DropdownMenu.Root><DropdownMenu.Trigger asChild><button type="button" className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-state-hover" aria-label="Create…" title="Create…"><TinyIcon name="plus" /></button></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content {...portalScope} align="end" sideOffset={4} aria-label="Create" className="z-50 min-w-36 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
-            <DropdownMenu.Item className={MENU_ITEM_CLASS} onSelect={() => { setAddingSection(false); setEditor({ kind: "create" }); }}>Bot</DropdownMenu.Item>
+            <DropdownMenu.Item className={MENU_ITEM_CLASS} onSelect={createBot}>Bot</DropdownMenu.Item>
             <DropdownMenu.Item className={MENU_ITEM_CLASS} onSelect={() => setAddingSection(true)}>Section</DropdownMenu.Item>
             <DropdownMenu.Item className={MENU_ITEM_CLASS} onSelect={() => { setAddingSection(false); setCreatingProject(true); }}>Project</DropdownMenu.Item>
             {panel ? null : <>
@@ -872,7 +641,7 @@ function BotsSidebar({ activeThreadId, onNavigate, panel }: Pick<PluginThreadLis
               }}><BotGroup metadata={metadata} threads={botThreads} selected={botId === selectedBotId} activeThreadId={activeThreadId} navigate={navigate} topicsVisible={shownTopicBots.has(botId)}
                 ownedProjectNames={projectOwners.filter(owner => owner.botId === botId).map(owner => projects.find(project => project.id === owner.projectId)?.name ?? "Unavailable project")}
                 onToggleTopics={() => setShownTopicBots((current) => { const next = new Set(current); if (next.has(botId)) next.delete(botId); else next.add(botId); return next; })}
-                onEdit={(tab) => run(() => editBot(metadata, tab))} hidden={hiddenIds.has(botId)}
+                onEdit={(section) => editBot(metadata, section)} hidden={hiddenIds.has(botId)}
                 onVisibilityChange={(hiddenUntilActivity) => run(() => rpc.call("visibility_set", { botId, hiddenUntilActivity }).then(refresh))}
                 onDelete={() => setDeletingBot(metadata)}
                 onOpenBot={() => run(() => openBot(metadata))}
@@ -888,7 +657,7 @@ function BotsSidebar({ activeThreadId, onNavigate, panel }: Pick<PluginThreadLis
           </section>)}
         </div>
         {loaded && bots.length === 0 ? (
-          <button type="button" className="mt-2 flex w-full flex-col items-center rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground hover:bg-state-hover hover:text-foreground" onClick={() => setEditor({ kind: "create" })}>
+          <button type="button" className="mt-2 flex w-full flex-col items-center rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground hover:bg-state-hover hover:text-foreground" onClick={createBot}>
             <span className="mb-2 flex size-9 items-center justify-center rounded-lg bg-muted"><TinyIcon name="folder" /></span>
             Create your first bot
           </button>
@@ -929,33 +698,6 @@ function BotsSidebar({ activeThreadId, onNavigate, panel }: Pick<PluginThreadLis
         onNavigate();
       }} /> : null}
       {creatingProject ? <ProjectCreateDialog hosts={hosts} {...projectActions} onClose={() => setCreatingProject(false)} onCreated={(project) => { setCreatingProject(false); navigate.toProject(project.id); onNavigate(); }} /> : null}
-      {editor ? (
-        <BotEditor
-          {...projectActions}
-          key={editor.kind === "edit" ? editor.metadata.id : "create"}
-          target={editor}
-          hosts={hosts}
-          sections={sections}
-          projects={projects}
-          bots={bots}
-          projectOwners={projectOwners}
-          onCreateSection={async (name) => { const section = await rpc.call("section_create", { name }); refresh(); return section; }}
-          onClose={() => setEditor(null)}
-          onCreate={async (value) => {
-            const created = await rpc.call("bot_create", value);
-            refresh();
-            // Creation is already saved. Close the editor before preparing the
-            // first chat so a preparation error cannot create a duplicate bot.
-            setEditor(null);
-            run(() => openBotConversation(created));
-          }}
-          onUpdate={async (value) => {
-            if (editor.kind !== "edit") return;
-            await rpc.call("bot_update", { ...value, botId: editor.metadata.id, expectedUpdatedAt: editor.metadata.updatedAt, expectedStateHashes: editor.metadata.stateHashes });
-            refresh();
-          }}
-        />
-      ) : null}
     </div>
     {conversationDrop.drag ? createPortal(<div {...portalScope} ref={conversationDrop.ghostRef} className="conversation-drag-ghost rounded-md border border-border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-md" aria-hidden="true"><div className="truncate">{conversationDrop.drag.title}</div><div className="text-[10px] text-muted-foreground">{outsideDropTarget?.placeFirst ? "Drop to make top conversation" : "Drop to add at end · Face or Shift for top"}</div></div>, document.body) : null}
     </TooltipProvider>
@@ -1008,4 +750,16 @@ export default definePluginApp((app) => {
   });
   app.slots.experimental_appOverlay({ id: "sidebar-bots-panel", component: SidebarBotsPanel });
   app.slots.pendingInteraction({ id: BOT_CHANGE_APPROVAL_RENDERER, component: BotChangeApprovalForm });
+  // Bots are created and edited on a full page. It stays out of the navigation
+  // rail: Settings and the sidebar open it. bb 0.51 reads
+  // experimental_hideFromNavigation; the pinned SDK (0.6.79) rejects the field
+  // as unknown after it has taken the id, so an older host gets a visible page
+  // under a second id.
+  const botsPage = {
+    id: "bots", title: "Bots", icon: "Bot", path: BOTS_PANEL_PATH, component: BotsPage,
+    experimental_sidebar: BotsPageSidebar, experimental_usePageTitle: useBotsPageTitle,
+  };
+  try { app.slots.navPanel({ ...botsPage, experimental_hideFromNavigation: true } as typeof botsPage); }
+  catch { app.slots.navPanel({ ...botsPage, id: "bots-visible" }); }
+  app.slots.settingsSection({ id: "bots", title: "Bots", description: "Create and edit bots on their own page.", component: BotsSettingsSection });
 });
