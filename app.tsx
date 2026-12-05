@@ -17,6 +17,7 @@ import {
   useRealtimeConnectionState,
   useRpc,
   useBbNavigate,
+  useBbContext,
 } from "@get-bb/plugin-sdk/app";
 import type {
   NewThreadRequest,
@@ -43,7 +44,8 @@ import { ConversationArchiveButton } from "@/components/conversation-archive-but
 import { BotNewConversationButton } from "@/components/bot-new-conversation-button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { ResizableChats } from "@/components/resizable-chats";
-import { SidebarModeTabs } from "@/components/sidebar-mode-tabs";
+import { useSidebarTabsHost } from "@/components/sidebar-mode-tabs";
+import { modeForProvider } from "./lib/sidebar-mode";
 import { BotChangeApprovalForm } from "@/components/bot-change-approval";
 import { BotDeleteDialog } from "@/components/bot-delete-dialog";
 import { BOT_CHANGE_APPROVAL_RENDERER } from "./lib/bot-change-approval";
@@ -598,7 +600,9 @@ function storedShowChats() {
   try { return localStorage.getItem(SHOW_CHATS_KEY) === "true"; } catch { return false; }
 }
 
-function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
+/** Set when the list is embedded as the collapsible panel above BB's thread list. */
+type BotsPanelControl = { open: boolean; onToggle: () => void };
+function BotsSidebar({ activeThreadId, onNavigate, panel }: Pick<PluginThreadListProps, "activeThreadId" | "onNavigate"> & { panel?: BotsPanelControl }) {
   const sidebar = experimental_useSidebarThreads();
   const navigate = useBbNavigate();
   const portalScope = usePortalScopeProps();
@@ -823,21 +827,28 @@ function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
   const renderChat = (thread: PluginSidebarThread) => <RecentRow key={thread.id} thread={thread} childrenByParent={chatsTree.childrenByParent} activePath={chatsTree.activePath} navigate={navigate} activeThreadId={activeThreadId} onNavigate={onNavigate} onAssign={setAssigning} onConversationDrag={(row, event) => { if (!owners.has(row.id) && !assignmentRequests.current.has(row.id)) conversationDrop.begin(row, event); }} draggingThreadId={conversationDrop.drag?.threadId ?? null} />;
   return (
     <TooltipProvider>
-    <div ref={sidebarElement} className="bots-sidebar flex h-full min-h-0 flex-col overflow-hidden px-1.5 pb-1.5" data-conversation-dragging={Boolean(conversationDrop.drag)}>
+    <div ref={sidebarElement} className={panel ? "bots-sidebar bots-sidebar-panel flex max-h-[45vh] min-h-0 flex-col overflow-hidden px-1.5 pb-1" : "bots-sidebar flex h-full min-h-0 flex-col overflow-hidden px-1.5 pb-1.5"} data-conversation-dragging={Boolean(conversationDrop.drag)}>
       <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
         {sidebar.status === "loading" || !loaded ? <p className="px-2 py-4 text-sm text-muted-foreground">Loading bots…</p> : null}
         {sidebar.status === "error" || error || actionError ? <p role="alert" className="px-2 py-3 text-xs text-destructive">{actionError ?? error ?? "Could not load the sidebar."}</p> : null}
         {warnings.map((warning, index) => <p key={`${index}:${warning}`} role="status" className="px-2 py-1 text-xs text-muted-foreground">{warning}</p>)}
         <div className="flex items-center justify-between px-1.5 pb-1">
-          <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Bots</span>
+          {panel ? (
+            <button type="button" className="bots-panel-toggle -ml-1 flex h-5 items-center gap-1 rounded px-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground hover:bg-state-hover hover:text-foreground" aria-expanded={panel.open} onClick={panel.onToggle}>
+              <span className={`transition-transform ${panel.open ? "rotate-90" : ""}`}><TinyIcon name="chevron" /></span>Bots
+            </button>
+          ) : <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Bots</span>}
           <DropdownMenu.Root><DropdownMenu.Trigger asChild><button type="button" className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-state-hover" aria-label="Create…" title="Create…"><TinyIcon name="plus" /></button></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content {...portalScope} align="end" sideOffset={4} aria-label="Create" className="z-50 min-w-36 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
             <DropdownMenu.Item className={MENU_ITEM_CLASS} onSelect={() => { setAddingSection(false); setEditor({ kind: "create" }); }}>Bot</DropdownMenu.Item>
             <DropdownMenu.Item className={MENU_ITEM_CLASS} onSelect={() => setAddingSection(true)}>Section</DropdownMenu.Item>
             <DropdownMenu.Item className={MENU_ITEM_CLASS} onSelect={() => { setAddingSection(false); setCreatingProject(true); }}>Project</DropdownMenu.Item>
-            <DropdownMenu.Separator className="-mx-1 my-1 h-px bg-border" />
-            <DropdownMenu.CheckboxItem className={MENU_ITEM_CLASS} checked={showChats} onCheckedChange={toggleChats}>Show unassigned chats</DropdownMenu.CheckboxItem>
+            {panel ? null : <>
+              <DropdownMenu.Separator className="-mx-1 my-1 h-px bg-border" />
+              <DropdownMenu.CheckboxItem className={MENU_ITEM_CLASS} checked={showChats} onCheckedChange={toggleChats}>Show unassigned chats</DropdownMenu.CheckboxItem>
+            </>}
           </DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root>
         </div>
+        {panel && !panel.open ? null : <>
         {addingSection ? <form className="mb-2 flex gap-1 px-1.5" onSubmit={(event) => event.preventDefault()}><Input autoFocus className="h-7 min-w-0 text-xs" aria-label="Section name" value={sectionName} maxLength={80} onChange={(event) => setSectionName(event.target.value)} placeholder="Section name" /><Button type="button" size="sm" className="h-7 px-2" disabled={!sectionName.trim() || sectionPending} onClick={() => run(addSection)}>Add</Button><button type="button" className="px-1 text-xs text-muted-foreground" aria-label="Cancel section creation" disabled={sectionPending} onClick={() => setAddingSection(false)}>Cancel</button></form> : null}
         <div className="space-y-2">
           {sectionGroups.map((section) => <section key={section.id ?? "unassigned"} className="bot-section rounded-md" data-section-id={section.id ?? "unassigned"} onDragOver={(event) => { if (draggedBotId) event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); if (draggedBotId) run(() => moveBot(draggedBotId, section.id, null)); setDraggedBotId(null); }}>
@@ -885,8 +896,9 @@ function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
         {hiddenBots.length ? <div className="bots-list-footer px-1.5 pt-2">
           <button type="button" className="h-5 rounded px-1.5 text-[9px] text-muted-foreground hover:bg-state-hover" aria-pressed={showHidden} onClick={() => setShowHidden((current) => !current)}>{hiddenBots.length} hidden</button>
         </div> : null}
+        </>}
       </div>
-      {showChats ? <ResizableChats activeChatId={activeThreadId && !owners.has(activeThreadId) ? activeThreadId : null} onNewChat={() => {
+      {showChats && !panel ? <ResizableChats activeChatId={activeThreadId && !owners.has(activeThreadId) ? activeThreadId : null} onNewChat={() => {
         navigate.toCompose({ ...(personalProjectId ? { projectId: personalProjectId } : {}), focusPrompt: true });
         onNavigate();
       }}>
@@ -950,13 +962,50 @@ function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
   );
 }
 
+const PANEL_OPEN_KEY = "bots:panel-open";
+function storedPanelOpen() {
+  try { return localStorage.getItem(PANEL_OPEN_KEY) !== "false"; } catch { return true; }
+}
+
+/**
+ * Bots as a collapsible panel above BB's own thread list, replacing the former
+ * Threads / Bots tabs. The old Bots tab pinned BB's list to this plugin, so on
+ * mount the panel moves that preference back to the remembered Threads list.
+ */
+function SidebarBotsPanel() {
+  const rpc = useRpc<typeof rpcContract>();
+  const { threadId } = useBbContext();
+  const portalScope = usePortalScopeProps();
+  const { host } = useSidebarTabsHost(() => {});
+  const [open, setOpen] = useState(storedPanelOpen);
+  const onToggle = useCallback(() => setOpen((current) => {
+    const next = !current;
+    try { localStorage.setItem(PANEL_OPEN_KEY, String(next)); } catch { /* preference is best-effort */ }
+    return next;
+  }), []);
+  useEffect(() => {
+    rpc.call("sidebar_mode_get", null)
+      .then(({ provider }) => modeForProvider(provider) === "bots" ? rpc.call("sidebar_mode_set", { mode: "threads" }) : null)
+      .catch(() => {});
+  }, [rpc]);
+  // Someone picked the full Bots list in Settings → Appearance: it already shows bots.
+  if (!host || host.nextElementSibling?.querySelector(".bots-sidebar:not(.bots-sidebar-panel)")) return null;
+  return createPortal(
+    <div {...portalScope} className="bots-sidebar-panel-host border-b border-border/60 pb-1 mb-1">
+      <BotsSidebar activeThreadId={threadId} onNavigate={() => {}} panel={{ open, onToggle }} />
+    </div>,
+    host,
+  );
+}
+
 export default definePluginApp((app) => {
+  // Still offered in Settings → Appearance as a full-height list; the panel is the default.
   app.slots.experimental_threadList({
     id: "bot-projects",
     title: "Bots Sidebar",
     description: "Independent bots with their conversation trees.",
     component: BotsSidebar,
   });
-  app.slots.experimental_appOverlay({ id: "sidebar-mode-tabs", component: SidebarModeTabs });
+  app.slots.experimental_appOverlay({ id: "sidebar-bots-panel", component: SidebarBotsPanel });
   app.slots.pendingInteraction({ id: BOT_CHANGE_APPROVAL_RENDERER, component: BotChangeApprovalForm });
 });
