@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { useBbNavigate, experimental_usePluginId as usePluginId } from "@get-bb/plugin-sdk/app";
@@ -149,9 +149,10 @@ export function useBotsPageTitle({ subPath }: PluginNavPanelProps): Experimental
   const pluginId = usePluginId();
   const route = parseBotsRoute(subPath);
   const name = usePublishedBotName(route.kind === "bot" ? route.botId : null);
-  if (route.kind === "list") return { title: "Bots" };
+  // The host already shows the panel's own title ("Bots") before these crumbs.
+  if (route.kind === "list") return null;
   const label = route.kind === "new" ? "New bot" : name ?? "Bot";
-  return { breadcrumbs: [{ label: "Bots", to: `/plugins/${pluginId}/${BOTS_PANEL_PATH}` }, { label }], windowTitle: label };
+  return { breadcrumbs: [{ label: "All bots", to: `/plugins/${pluginId}/${BOTS_PANEL_PATH}` }, { label }], windowTitle: label };
 }
 
 function Counter({ length, max }: { length: number; max: number }) {
@@ -166,8 +167,16 @@ function DocumentField({ name, value, max, onChange, disabled, placeholder, minH
   name: string; value: string; max: number; onChange: (value: string) => void; disabled: boolean; placeholder?: string;
   minHeight: string; spellCheck: boolean; error?: string | null; hint: string;
 }) {
+  // Grow with the text up to most of the window, then scroll inside the field.
+  const field = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const element = field.current;
+    if (!element) return;
+    element.style.height = "auto";
+    if (element.scrollHeight > 0) element.style.height = `${Math.min(element.scrollHeight + 2, Math.round(window.innerHeight * 0.7))}px`;
+  }, [value]);
   return <div className="space-y-2">
-    <textarea aria-label={name} className={cn(TEXT_AREA_CLASS, "bots-page-document font-mono leading-relaxed", minHeight)} value={value} disabled={disabled} spellCheck={spellCheck} placeholder={placeholder}
+    <textarea ref={field} aria-label={name} className={cn(TEXT_AREA_CLASS, "bots-page-document resize-none font-mono leading-relaxed", minHeight)} value={value} disabled={disabled} spellCheck={spellCheck} placeholder={placeholder}
       aria-invalid={error ? true : undefined} onKeyDown={(event) => { if (!((event.metaKey || event.ctrlKey) && (event.key === "s" || event.key === "Enter"))) event.stopPropagation(); }} onKeyUp={(event) => event.stopPropagation()} onChange={(event) => onChange(event.target.value)} />
     <div className="flex items-start justify-between gap-3">
       {error ? <p role="status" className="min-w-0 text-xs leading-snug text-destructive">{error}</p> : <p className="min-w-0 text-xs leading-snug text-subtle-foreground/75">{hint}</p>}

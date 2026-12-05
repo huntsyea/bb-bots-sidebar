@@ -8,7 +8,7 @@ import { SettingsRowList, SettingsWithControl } from "./ui/settings-section";
 import { COARSE_POINTER_TEXT_BASE_CLASS } from "./ui/coarse-pointer-sizing";
 
 const CHECK_LABEL_CLASS = "flex min-h-8 items-center gap-2.5 text-sm text-foreground";
-export const NATIVE_SELECT_CLASS = `h-9 w-full rounded-md border border-input bg-transparent px-2 text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50 max-md:pointer-coarse:h-10 @min-[36rem]/settings:w-56 ${COARSE_POINTER_TEXT_BASE_CLASS}`;
+export const NATIVE_SELECT_CLASS = `h-9 w-full rounded-md border border-input bg-transparent px-2 text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50 max-md:pointer-coarse:h-10 @min-[36rem]/settings:w-64 ${COARSE_POINTER_TEXT_BASE_CLASS}`;
 export const TEXT_AREA_CLASS = `block w-full resize-y rounded-md border border-input bg-transparent px-3 py-2 text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50 ${COARSE_POINTER_TEXT_BASE_CLASS}`;
 
 /** The defaults a bot's new conversations start with: model, permissions, workspace and a starter prompt. */

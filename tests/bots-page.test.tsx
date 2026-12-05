@@ -93,8 +93,8 @@ it("titles the page with a breadcrumb to the bot", () => {
     return <output>{JSON.stringify([list, one, created])}</output>;
   } }, {}, host());
   const [list, one, created] = JSON.parse(wrapper.container.querySelector("output")!.textContent!);
-  expect(list).toEqual({ title: "Bots" });
-  expect(one.breadcrumbs.map((crumb: { label: string }) => crumb.label)).toEqual(["Bots", "Warden"]);
+  expect(list).toBeNull();
+  expect(one.breadcrumbs.map((crumb: { label: string }) => crumb.label)).toEqual(["All bots", "Warden"]);
   expect(one.breadcrumbs[0].to).toMatch(/^\/plugins\/[^/]+\/bots$/);
   expect(created.breadcrumbs[1].label).toBe("New bot");
   void renderHook;
