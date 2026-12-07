@@ -115,7 +115,12 @@ export async function backend(initialProjects: Project[] = [project()]) {
 
 /** Settle every deferred thread event, then dispose. Use from `afterEach`. */
 export async function disposeHosts(hosts: Array<Awaited<ReturnType<typeof backend>>>): Promise<void> {
+  // Every host is settled and disposed even when an earlier one fails; the failures are thrown afterwards.
+  const errors: unknown[] = [];
   for (const host of hosts.splice(0)) {
-    try { await host.settleEvents(); } finally { await host.harness.lifecycle.dispose(); }
+    try { await host.settleEvents(); } catch (error) { errors.push(error); }
+    try { await host.harness.lifecycle.dispose(); } catch (error) { errors.push(error); }
   }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new AggregateError(errors, "Several hosts failed to settle or dispose");
 }
