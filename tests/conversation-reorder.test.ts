@@ -1,10 +1,10 @@
 import { afterEach, expect, it } from "vitest";
 import { makeThreadResponse } from "@get-bb/plugin-sdk/testing";
-import { backend } from "./backend-fixture";
+import { backend, disposeHosts } from "./backend-fixture";
 import { listBotConversations } from "../lib/bot-conversations";
 
 const instances: Awaited<ReturnType<typeof backend>>[] = [];
-afterEach(async () => { await Promise.all(instances.splice(0).map(host => host.harness.lifecycle.dispose())); });
+afterEach(async () => { await disposeHosts(instances); });
 async function setup() {
   const host = await backend(); instances.push(host);
   const bot = await host.create(); const other = await host.create("Other");

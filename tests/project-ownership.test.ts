@@ -1,10 +1,10 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { makeMessageDispatchHookContext, makePluginAgentConfigurationContext, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 import type { BotMetadata } from "../contract";
-import { avatar, backend, PERSONAL_ID, project, request } from "./backend-fixture";
+import { avatar, backend, PERSONAL_ID, project, request, disposeHosts } from "./backend-fixture";
 
 const hosts: Awaited<ReturnType<typeof backend>>[] = [];
-afterEach(async () => { vi.restoreAllMocks(); await Promise.all(hosts.splice(0).map((host) => host.harness.lifecycle.dispose())); });
+afterEach(async () => { vi.restoreAllMocks(); await disposeHosts(hosts); });
 async function setup() { const host = await backend([project(), project("other")]); hosts.push(host); return host; }
 const edit = (bot: BotMetadata) => ({ botId: bot.id, name: bot.name, role: bot.role, avatar: bot.avatar, sectionId: bot.sectionId, linkedProjectIds: bot.linkedProjectIds, soul: bot.soul, expectedUpdatedAt: bot.updatedAt, expectedStateHashes: bot.stateHashes });
 async function role(host: Awaited<ReturnType<typeof backend>>, botId: string, action: string, projectId = "project") {
@@ -206,9 +206,11 @@ it("recovers a project-scoped explicit start after reload and unlink, without de
   let blocks: ReturnType<typeof makeMessageDispatchHookContext>["input"]["blocks"] = [];
   const thread = fresh(host, "lost-response", { originPluginId: host.bb.pluginId });
   // The fake host, like bb, withholds a thread event for a thread created inside
-  // this call until it returns, so it is fire-and-forget here.
-  host.harness.inspection.sdk.stub("threads.spawn", async (args: { input?: typeof blocks }) => { blocks = args.input ?? []; void host.harness.behavior.emitThreadEvent("thread.created", { thread }); throw new Error("Response lost"); });
+  // this call until it returns, so it is fire-and-forget here; the RPC wrapper
+  // settles it after a success, so a failed call settles it in the test.
+  host.harness.inspection.sdk.stub("threads.spawn", async (args: { input?: typeof blocks }) => { blocks = args.input ?? []; host.trackEvent(host.harness.behavior.emitThreadEvent("thread.created", { thread })); throw new Error("Response lost"); });
   await expect(host.harness.behavior.callRpc("conversation_create", { botId: member.id, request: request() })).rejects.toThrow(/Response lost/);
+  await host.settleEvents();
   expect(host.store.owner(thread.id)).toBeNull();
   await role(host, member.id, "leave"); await host.reload();
   const wrong = fresh(host, "wrong-project", { projectId: "other", originPluginId: host.bb.pluginId });

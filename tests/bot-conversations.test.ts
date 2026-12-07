@@ -1,9 +1,9 @@
 import { afterEach, expect, it } from "vitest";
 import { makeThreadResponse } from "@get-bb/plugin-sdk/testing";
-import { backend, PERSONAL_ID, request } from "./backend-fixture";
+import { backend, PERSONAL_ID, request, disposeHosts } from "./backend-fixture";
 
 const hosts: Awaited<ReturnType<typeof backend>>[] = [];
-afterEach(async () => { for (const host of hosts.splice(0)) await host.harness.lifecycle.dispose(); });
+afterEach(async () => { await disposeHosts(hosts); });
 
 async function setup() {
   const host = await backend(); hosts.push(host);

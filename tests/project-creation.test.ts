@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { BotMetadata } from "../contract";
 import { normalizeHostPath, pathKindFromHome } from "../lib/project-creation";
-import { backend, project } from "./backend-fixture";
+import { backend, project, disposeHosts } from "./backend-fixture";
 
 const REQUEST = "11111111-1111-4111-8111-111111111111";
 const OTHER_REQUEST = "22222222-2222-4222-8222-222222222222";
 const instances: Awaited<ReturnType<typeof backend>>[] = [];
-afterEach(async () => { await Promise.all(instances.splice(0).map((host) => host.harness.lifecycle.dispose())); });
+afterEach(async () => { await disposeHosts(instances); });
 async function setup(projects = [project()]) { const host = await backend(projects); instances.push(host); return host; }
 
 function listed(id: string, name: string, hostId: string, path: string, createdAt = Date.now()) {

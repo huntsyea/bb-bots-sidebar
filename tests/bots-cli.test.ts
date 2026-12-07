@@ -1,12 +1,12 @@
 import { frameBotMessage } from "../lib/bots-cli";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makePluginAgentConfigurationContext, makeQueueEntry, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
-import { backend, project } from "./backend-fixture";
+import { backend, project, disposeHosts } from "./backend-fixture";
 import { botProjectContext } from "../lib/project-context";
 import { botInstructions, BOT_GUIDANCE } from "../lib/bot-instructions";
 
 const hosts: Awaited<ReturnType<typeof backend>>[] = [];
-afterEach(async () => { for (const host of hosts.splice(0)) await host.harness.lifecycle.dispose(); });
+afterEach(async () => { await disposeHosts(hosts); });
 async function setup() {
   const host = await backend(); hosts.push(host);
   const a = await host.create("Atlas"), b = await host.create("Beryl");

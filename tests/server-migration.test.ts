@@ -3,11 +3,11 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 import type { BotMetadata } from "../contract";
-import { avatar, backend, project } from "./backend-fixture";
+import { avatar, backend, project, disposeHosts } from "./backend-fixture";
 
 const instances: Awaited<ReturnType<typeof backend>>[] = [];
 async function setup(projects = [project()]) { const host = await backend(projects); instances.push(host); return host; }
-afterEach(async () => { await Promise.all(instances.splice(0).map((host) => host.harness.lifecycle.dispose())); });
+afterEach(async () => { await disposeHosts(instances); });
 const legacy = (overrides = {}) => JSON.stringify({ version: 1, role: "Chief of staff", avatar, hiddenUntilActivity: false, hiddenAt: null, mainThreadId: "old-main", awaitingMain: false, sectionId: "old-section", order: 3, updatedAt: 1, ...overrides });
 
 it("does not turn ordinary or newly-added projects into bots", async () => {

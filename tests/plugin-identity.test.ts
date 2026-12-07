@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { afterEach, expect, it } from "vitest";
 import { makeMessageDispatchHookContext, makePluginAgentConfigurationContext, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
-import { backend, request } from "./backend-fixture";
+import { backend, request, disposeHosts } from "./backend-fixture";
 
 const instances: Awaited<ReturnType<typeof backend>>[] = [];
-afterEach(async () => { await Promise.all(instances.splice(0).map(host => host.harness.lifecycle.dispose())); });
+afterEach(async () => { await disposeHosts(instances); });
 async function setup() { const host = await backend(); instances.push(host); return host; }
 
 it("derives the non-conflicting bots-sidebar ID from its package name", () => {

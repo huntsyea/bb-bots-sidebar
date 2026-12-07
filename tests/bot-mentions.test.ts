@@ -1,9 +1,9 @@
 import { afterEach, expect, it } from "vitest";
 import { BOT_MENTION_LIMIT } from "../lib/bot-mentions";
-import { backend } from "./backend-fixture";
+import { backend, disposeHosts } from "./backend-fixture";
 
 const instances: Awaited<ReturnType<typeof backend>>[] = [];
-afterEach(async () => { await Promise.all(instances.splice(0).map(host => host.harness.lifecycle.dispose())); });
+afterEach(async () => { await disposeHosts(instances); });
 async function setup() { const host = await backend(); instances.push(host); return host; }
 function provider(host: Awaited<ReturnType<typeof backend>>) {
   const value = host.harness.inspection.registrations.mentionProviders.find(provider => provider.id === "bots");

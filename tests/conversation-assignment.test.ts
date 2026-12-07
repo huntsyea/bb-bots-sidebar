@@ -1,10 +1,10 @@
 import { afterEach, expect, it } from "vitest";
 import { makeThreadResponse } from "@get-bb/plugin-sdk/testing";
-import { backend, PERSONAL_ID, project } from "./backend-fixture";
+import { backend, PERSONAL_ID, project, disposeHosts } from "./backend-fixture";
 import { listBotConversations } from "../lib/bot-conversations";
 
 const instances: Awaited<ReturnType<typeof backend>>[] = [];
-afterEach(async () => { await Promise.all(instances.splice(0).map(host => host.harness.lifecycle.dispose())); });
+afterEach(async () => { await disposeHosts(instances); });
 async function setup() { const host = await backend([project(), project("other")]); instances.push(host); return host; }
 function addThread(host: Awaited<ReturnType<typeof backend>>, id: string, projectId = "project", parentThreadId: string | null = null) {
   const value = makeThreadResponse({ id, projectId, parentThreadId, createdAt: 1, title: "Private conversation", originPluginId: null }); host.threads.set(id, value); return value;

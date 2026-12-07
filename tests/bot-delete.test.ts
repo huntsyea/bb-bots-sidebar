@@ -2,13 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { makePluginAgentConfigurationContext, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
-import { backend, project, PERSONAL_ID, request } from "./backend-fixture";
+import { backend, project, PERSONAL_ID, request, disposeHosts } from "./backend-fixture";
 import { readBotExport } from "../lib/bot-export";
 import type { BotChangeApproval } from "../lib/bot-change-approval";
 import type { BotMetadata } from "../contract";
 
 const hosts: Awaited<ReturnType<typeof backend>>[] = [];
-afterEach(async () => { for (const host of hosts.splice(0)) await host.harness.lifecycle.dispose(); });
+afterEach(async () => { await disposeHosts(hosts); });
 
 async function setup() {
   const host = await backend([project("project"), project("other")]); hosts.push(host);

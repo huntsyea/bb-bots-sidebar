@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeThreadResponse } from "@get-bb/plugin-sdk/testing";
-import { backend, project, PERSONAL_ID } from "./backend-fixture";
+import { backend, project, PERSONAL_ID, disposeHosts } from "./backend-fixture";
 import type { BotChangeApproval } from "../lib/bot-change-approval";
 
 const hosts: Awaited<ReturnType<typeof backend>>[] = [];
-afterEach(async () => { for (const host of hosts.splice(0)) await host.harness.lifecycle.dispose(); });
+afterEach(async () => { await disposeHosts(hosts); });
 
 async function setup() {
   const host = await backend([project("project"), project("other")]); hosts.push(host);

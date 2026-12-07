@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { avatar, backend, PERSONAL_ID, project } from "./backend-fixture";
+import { avatar, backend, PERSONAL_ID, project, disposeHosts } from "./backend-fixture";
 import { createBotService, type BotChange } from "../lib/bot-service";
 import { createPrivateBotState } from "../lib/private-state";
 
 const hosts: Awaited<ReturnType<typeof backend>>[] = [];
-afterEach(async () => { for (const host of hosts.splice(0)) await host.harness.lifecycle.dispose(); });
+afterEach(async () => { await disposeHosts(hosts); });
 
 // The bot write module over the fixture's fake BB host and a real store.
 async function setup() {

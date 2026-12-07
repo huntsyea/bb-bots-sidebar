@@ -29,7 +29,18 @@ export async function backend(initialProjects: Project[] = [project()]) {
   const get = (hostId: string, path: string) => files.get(key(hostId, path));
   let sequence = 0;
   let failSpawn = false;
-  const createdEventErrors: unknown[] = [];
+  // A thread event for a thread created inside a running spawn/fork call is
+  // delivered only after that call returns, so a test cannot await it from
+  // inside its stub. Track every delivery and drain the list outside the call.
+  const deliveries: Promise<{ errors: unknown[] }>[] = [];
+  const trackEvent = <T extends Promise<{ errors: unknown[] }>>(event: T): T => { deliveries.push(event); return event; };
+  async function settleEvents(): Promise<void> {
+    while (deliveries.length > 0) {
+      const results = await Promise.all(deliveries.splice(0));
+      const errors = results.flatMap((result) => result.errors);
+      if (errors.length > 0) throw new AggregateError(errors, "thread event handler failed");
+    }
+  }
   let host = createFakePluginHost({ pluginId: "bots-sidebar", agentSkillIds: ["bots-sidebar"], sdk: {
     projects: {
       list: async (args) => args?.includePersonal ? [...projects, personal] : projects,
@@ -57,11 +68,9 @@ export async function backend(initialProjects: Project[] = [project()]) {
         if (failSpawn) throw new Error("Spawn failed");
         const value = makeThreadResponse({ id: `thread-${++sequence}`, projectId: args.projectId, originPluginId: host.bb.pluginId, parentThreadId: args.parentThreadId ?? null, createdAt: Date.now() });
         threads.set(value.id, value);
-        // The fake host, like bb, withholds a thread event for a thread created
-        // inside the running spawn call until that call returns to the plugin,
-        // so this is fire-and-forget here; the handler's errors are recorded.
-        void host.harness.behavior.emitThreadEvent("thread.created", { thread: value })
-          .then(({ errors }) => { createdEventErrors.push(...errors); });
+        // Non-blocking on purpose: awaiting the delivery here would deadlock
+        // against the host's gate. settleEvents() drains it after this call.
+        trackEvent(host.harness.behavior.emitThreadEvent("thread.created", { thread: value }));
         if (!args.sendAt) {
           const blocks = "input" in args ? args.input! : [];
           await host.harness.inspection.registrations.hooks["message.dispatch"]!(makeMessageDispatchHookContext({ thread: value, project: { id: args.projectId }, input: { blocks, text: "" }, originPluginId: host.bb.pluginId, origin: "plugin" }));
@@ -74,15 +83,39 @@ export async function backend(initialProjects: Project[] = [project()]) {
   } });
   await plugin(host.bb);
   let store = createBotStore(host.bb);
+  // Draining inside the wrapper means a test's own `await` on an RPC that
+  // spawned a thread also asserts that the thread's event handlers succeeded.
+  function watchSpawnedEvents(target: typeof host) {
+    const callRpc = target.harness.behavior.callRpc.bind(target.harness);
+    target.harness.behavior.callRpc = async (method, input, options) => {
+      const result = await callRpc(method, input, options);
+      await settleEvents();
+      return result;
+    };
+    const runCli = target.harness.behavior.runCli.bind(target.harness);
+    target.harness.behavior.runCli = async (argv, ctx) => {
+      const result = await runCli(argv, ctx);
+      await settleEvents();
+      return result;
+    };
+  }
+  watchSpawnedEvents(host);
   return {
     projects, threads, files, offline, put, get, initialConfigurations,
-    createdEventErrors, get bb() { return host.bb; }, get harness() { return host.harness; }, get store() { return store; },
+    trackEvent, settleEvents, get bb() { return host.bb; }, get harness() { return host.harness; }, get store() { return store; },
     stateDirectory(botId: string) { return join(dirname(store.databasePath), "state", botId); },
     seedLegacy(value: unknown) { const parsed = value as { id: string }; host.bb.storage.database().prepare("INSERT OR REPLACE INTO bots(id,data) VALUES (?,?)").run(parsed.id, JSON.stringify(value)); },
     setFailSpawn(value: boolean) { failSpawn = value; },
-    async reload() { host = await host.harness.lifecycle.reload(plugin); store = createBotStore(host.bb); },
+    async reload() { await settleEvents(); host = await host.harness.lifecycle.reload(plugin); store = createBotStore(host.bb); watchSpawnedEvents(host); },
     async create(name = "Atlas", linkedProjectIds = ["project"]) {
       return await host.harness.behavior.callRpc("bot_create", { name, role: "Research", hostId: "host-home", avatar, sectionId: null, linkedProjectIds, soul: `You are ${name}.` }) as BotMetadata;
     },
   };
+}
+
+/** Settle every deferred thread event, then dispose. Use from `afterEach`. */
+export async function disposeHosts(hosts: Array<Awaited<ReturnType<typeof backend>>>): Promise<void> {
+  for (const host of hosts.splice(0)) {
+    try { await host.settleEvents(); } finally { await host.harness.lifecycle.dispose(); }
+  }
 }

@@ -1,10 +1,10 @@
 import { afterEach, expect, it } from "vitest";
 import { makePluginAgentConfigurationContext } from "@get-bb/plugin-sdk/testing";
-import { backend, project, PERSONAL_ID, request } from "./backend-fixture";
+import { backend, project, PERSONAL_ID, request, disposeHosts } from "./backend-fixture";
 import type { BotMetadata } from "../contract";
 
 const hosts: Awaited<ReturnType<typeof backend>>[] = [];
-afterEach(async () => { for (const host of hosts.splice(0)) await host.harness.lifecycle.dispose(); });
+afterEach(async () => { await disposeHosts(hosts); });
 
 type Preview = { botId: string; projectId: string; mode: string; instructions: string; characters: number };
 

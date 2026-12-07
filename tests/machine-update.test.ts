@@ -1,8 +1,8 @@
 import { afterEach, expect, it } from "vitest";
-import { backend } from "./backend-fixture";
+import { backend, disposeHosts } from "./backend-fixture";
 import type { BotMetadata } from "../contract";
 const instances: Awaited<ReturnType<typeof backend>>[] = [];
-afterEach(async () => { await Promise.all(instances.splice(0).map(host => host.harness.lifecycle.dispose())); });
+afterEach(async () => { await disposeHosts(instances); });
 it("saves an enrolled default machine atomically while preserving history and projects", async () => {
   const host = await backend(); instances.push(host);
   const bot = await host.create();

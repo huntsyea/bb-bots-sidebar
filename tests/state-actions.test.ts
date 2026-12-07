@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { backend, hash, PERSONAL_ID, project, request } from "./backend-fixture";
+import { backend, hash, PERSONAL_ID, project, request, disposeHosts } from "./backend-fixture";
 import { memoryFacts, mutateStateDocument } from "../lib/state-actions";
 import { applyState, stateContent } from "../lib/private-state";
 import type { BotStore } from "../lib/bot-store";
@@ -24,7 +24,7 @@ function concurrentState(store: BotStore, id: string, file: BotStateFile, conten
 }
 
 const hosts: Awaited<ReturnType<typeof backend>>[] = [];
-afterEach(async () => { racing.update = null; await Promise.all(hosts.splice(0).map((host) => host.harness.lifecycle.dispose())); });
+afterEach(async () => { racing.update = null; await disposeHosts(hosts); });
 async function scope() {
   const host = await backend([project(), project("other")]); hosts.push(host);
   const bot = await host.create();

@@ -3,11 +3,11 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { makeMessageDispatchHookContext, makePluginAgentConfigurationContext, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 import type { BotMetadata } from "../contract";
-import { avatar, backend, hash, PERSONAL_ID, request, project } from "./backend-fixture";
+import { avatar, backend, hash, PERSONAL_ID, request, project, disposeHosts } from "./backend-fixture";
 
 const instances: Awaited<ReturnType<typeof backend>>[] = [];
 async function setup(projects = [project()]) { const host = await backend(projects); instances.push(host); return host; }
-afterEach(async () => { await Promise.all(instances.splice(0).map((host) => host.harness.lifecycle.dispose())); });
+afterEach(async () => { await disposeHosts(instances); });
 const editable = (bot: BotMetadata) => ({ botId: bot.id, name: bot.name, role: bot.role, avatar: bot.avatar, sectionId: bot.sectionId, linkedProjectIds: bot.linkedProjectIds, soul: bot.soul, expectedUpdatedAt: bot.updatedAt, expectedStateHashes: bot.stateHashes });
 const asJSON = (value: unknown) => JSON.parse(value as string);
 
