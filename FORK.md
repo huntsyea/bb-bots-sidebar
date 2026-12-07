@@ -28,23 +28,32 @@ Repinned from 0.6.79 and ported to the current contract. `npm run typecheck`,
 | `PluginThreadListProps` dropped the deprecated `searchQuery` and requires `experimental_scrollElement`. | Every test mount passes `document.body` as the scroll element. |
 | `PluginMentionSearchContext` requires `experimental_signal`. | The test context supplies an `AbortController` signal. |
 | `ThreadResponse.runtime` requires `failure`; `ThreadListArgs.limit` is required. | CLI test rows pass `failure: null`; the backend fixture types its `threads.list` stub args locally. |
-| The fake host withholds a thread event for a thread created inside a running `spawn`/`fork` call until that call returns, as bb does. | The backend fixture's `spawn` stub fires `thread.created` without awaiting it and records handler errors in `createdEventErrors`. |
+| The fake host withholds a thread event for a thread created inside a running `spawn`/`fork` call until that call returns, as bb does. | The backend fixture's `spawn` stub fires `thread.created` without awaiting it and tracks every delivery (`trackEvent`). `settleEvents` drains them and fails on any handler error; it runs after every `callRpc`/`runCli` that spawned, before a reload, and before teardown (`disposeHosts`). The lost-response test settles explicitly because its RPC rejects. |
 | `@get-bb/plugin-sdk/testing`'s thread-action resolver receives `{ id }`, not the row. | `tests/sidebar-host.ts` reads the rendered row from `sidebarThreads` for its read/unread label. |
 
 Adoptions that replaced hand-written code:
 
 | Was | Now |
 |---|---|
-| `SidebarConversationStatus` rebuilt bb's indicator precedence from `hasPendingInteraction`, `isWorking` and `indicator`. | `experimental_resolveThreadStatus` (the function bb's own lists use); the approved green/gray completion dots stay in `ConversationStatusIcon`. |
 | The Bots page was registered inside `try`/`catch`, falling back to id `bots-visible` because 0.6.79 rejected `experimental_hideFromNavigation`. | One registration with `experimental_hideFromNavigation: true`; `tests/bots-page.test.tsx` pins it. |
 | `~` in a host path was joined with `node:path` for the host's flavor. | `experimental_joinHostPath`. |
 | `botInstructions` cut bot name, id, role, SOUL and memory with `String.slice`. | `experimental_sliceUtf16Head`, so a cut never splits a surrogate pair. |
 | Title fallbacks read `displayTitle ?? title ?? titleFallback ?? "Untitled conversation"`. | The SDK-provided `displayTitle`. |
 
+`SidebarConversationStatus` keeps its own precedence (pending input, then work,
+then an unread error, then a draft, else the host's indicator) instead of
+`experimental_resolveThreadStatus`: the SDK's order differs for an idle unread
+thread with a draft, an unread failure with background work, an unread failure
+waiting for input, and row statuses during work. `tests/conversation-status-glyph.test.tsx`
+now pins the glyph or completion dot for every state, so a later adoption has
+to keep those answers.
+
 Not adopted, with reasons, are listed in the BBP-78 task report: lazy-loading
 the Bots page needs a module split, and `experimental_showErrorToast`,
 `experimental_useTabVisible` and `experimental_searchPickerOptions` would
 change visible behaviour.
+
+No user-visible behaviour changed in this upgrade.
 
 ## Our changes
 
