@@ -205,7 +205,9 @@ it("recovers a project-scoped explicit start after reload and unlink, without de
   const host = await setup(); const owner = await host.create("Atlas"); const member = await host.create("Nova", []); await role(host, owner.id, "own");
   let blocks: ReturnType<typeof makeMessageDispatchHookContext>["input"]["blocks"] = [];
   const thread = fresh(host, "lost-response", { originPluginId: host.bb.pluginId });
-  host.harness.inspection.sdk.stub("threads.spawn", async (args: { input?: typeof blocks }) => { blocks = args.input ?? []; await host.harness.behavior.emitThreadEvent("thread.created", { thread }); throw new Error("Response lost"); });
+  // The fake host, like bb, withholds a thread event for a thread created inside
+  // this call until it returns, so it is fire-and-forget here.
+  host.harness.inspection.sdk.stub("threads.spawn", async (args: { input?: typeof blocks }) => { blocks = args.input ?? []; void host.harness.behavior.emitThreadEvent("thread.created", { thread }); throw new Error("Response lost"); });
   await expect(host.harness.behavior.callRpc("conversation_create", { botId: member.id, request: request() })).rejects.toThrow(/Response lost/);
   expect(host.store.owner(thread.id)).toBeNull();
   await role(host, member.id, "leave"); await host.reload();
