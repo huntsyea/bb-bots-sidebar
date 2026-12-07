@@ -4,7 +4,6 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { useConversationDrop } from "./hooks/use-conversation-drop";
 import { useConversationReorder } from "./hooks/use-conversation-reorder";
-import { threadActionTarget } from "./lib/thread-action-target";
 import {
   definePluginApp,
   experimental_ThreadActionsContextMenu as ThreadActionsContextMenu,
@@ -111,7 +110,7 @@ function ConversationContextMenu({ children, thread, items = [], dragging }: {
   const sdk = useSdk();
   return <>
     <ThreadActionsContextMenu
-      thread={threadActionTarget(thread)}
+      thread={thread}
       dragging={dragging}
       requestRename={() => setRenaming(true)}
       inline={items.map((item) => ({
@@ -154,7 +153,7 @@ function ThreadRow({ thread, siblings, childrenByParent, activePath, navigate, a
   const shortcut = useSidebarThreadShortcut(thread.id);
   const children = childrenByParent.get(thread.id) ?? [];
   const branch = useConversationBranch(thread.id, activeThreadId, activePath);
-  const title = thread.displayTitle ?? thread.title ?? thread.titleFallback ?? "Untitled conversation";
+  const title = thread.displayTitle;
   const [dropPosition, setDropPosition] = useState<"before" | "after" | "inside" | null>(null);
   const position = (event: DragEvent) => {
     const bounds = event.currentTarget.querySelector(".thread-row")!.getBoundingClientRect();
@@ -323,7 +322,7 @@ function RecentRow({
   const shortcut = useSidebarThreadShortcut(thread.id);
   const children = childrenByParent.get(thread.id) ?? [];
   const branch = useConversationBranch(thread.id, activeThreadId, activePath);
-  const title = thread.displayTitle ?? thread.title ?? thread.titleFallback ?? "Untitled conversation";
+  const title = thread.displayTitle;
   const detail = thread.environment?.branchName ?? thread.host?.name ?? "Personal conversation";
   return (
     <li>
@@ -751,15 +750,11 @@ export default definePluginApp((app) => {
   app.slots.experimental_appOverlay({ id: "sidebar-bots-panel", component: SidebarBotsPanel });
   app.slots.pendingInteraction({ id: BOT_CHANGE_APPROVAL_RENDERER, component: BotChangeApprovalForm });
   // Bots are created and edited on a full page. It stays out of the navigation
-  // rail: Settings and the sidebar open it. bb 0.51 reads
-  // experimental_hideFromNavigation; the pinned SDK (0.6.79) rejects the field
-  // as unknown after it has taken the id, so an older host gets a visible page
-  // under a second id.
-  const botsPage = {
+  // rail: Settings and the sidebar open it.
+  app.slots.navPanel({
     id: "bots", title: "Bots", icon: "Bot", path: BOTS_PANEL_PATH, component: BotsPage,
     experimental_sidebar: BotsPageSidebar, experimental_usePageTitle: useBotsPageTitle,
-  };
-  try { app.slots.navPanel({ ...botsPage, experimental_hideFromNavigation: true } as typeof botsPage); }
-  catch { app.slots.navPanel({ ...botsPage, id: "bots-visible" }); }
+    experimental_hideFromNavigation: true,
+  });
   app.slots.settingsSection({ id: "bots", title: "Bots", description: "Create and edit bots on their own page.", component: BotsSettingsSection });
 });

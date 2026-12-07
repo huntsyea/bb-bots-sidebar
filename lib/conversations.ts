@@ -1,7 +1,7 @@
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import { orderConversations } from "./conversation-order";
 
-const WORKING_INDICATORS = new Set(["runtime", "workflow", "background-agent", "background-command", "plan-mode", "goal", "working-draft"]);
+const WORKING_INDICATORS = new Set(["runtime", "workflow", "background-agent", "background-command", "plan-mode", "working-draft"]);
 
 export function isWorking(thread: PluginSidebarThread): boolean {
   return WORKING_INDICATORS.has(thread.indicator) || Object.values(thread.activity).some((count) => count > 0);

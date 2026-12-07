@@ -1,12 +1,11 @@
 import { experimental_useThreadActions } from "@get-bb/plugin-sdk/app";
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
-import { threadActionTarget } from "../lib/thread-action-target";
 import { Button } from "./ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
 export function ConversationArchiveButton({ thread }: { thread: PluginSidebarThread }) {
-  const archive = experimental_useThreadActions(threadActionTarget(thread), { keys: ["bb--core/archive"] })[0]?.action;
-  const title = thread.displayTitle ?? thread.title ?? thread.titleFallback ?? "Untitled conversation";
+  const archive = experimental_useThreadActions(thread, { keys: ["bb--core/archive"] })[0]?.action;
+  const title = thread.displayTitle;
   return <Tooltip>
     <TooltipTrigger asChild>
       <Button type="button" variant="ghost" size="icon" className="conversation-archive h-6 w-6 shrink-0 p-0 text-muted-foreground" aria-label={`Archive ${title}`} data-archive-thread-id={thread.id}

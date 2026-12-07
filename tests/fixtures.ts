@@ -1,4 +1,4 @@
-import type { NewThreadRequest, PluginSidebarProject, PluginSidebarThread, PluginThreadActionEntry, PluginThreadActionTarget } from "@get-bb/plugin-sdk/app";
+import type { NewThreadRequest, PluginSidebarProject, PluginSidebarThread, PluginThreadActionEntry } from "@get-bb/plugin-sdk/app";
 import type { RenderedSlot, RenderSlotOptions } from "@get-bb/plugin-sdk/testing/app";
 import { ARCHIVE_THREAD_ACTION } from "../hooks/use-sidebar-thread-actions";
 import type { BotMetadata } from "../contract";
@@ -11,9 +11,10 @@ export function thread(id: string, updatedAt: number, overrides: Partial<PluginS
     pinnedAt: null, pinSortKey: null, archivedAt: null, isHidden: false,
     id, projectId: "project", title: `Conversation ${id}`, titleFallback: null, parentThreadId: null, sectionId: null,
     originKind: null, originPluginId: null, providerId: "pi", hasPendingInteraction: false,
-    activity: { workflows: 0, backgroundAgents: 0, backgroundCommands: 0, planMode: 0, goals: 0 },
+    activity: { workflows: 0, backgroundAgents: 0, backgroundCommands: 0, planMode: 0 },
     indicator: "none", indicatorLabel: null, isUnread: false, isPinned: false, isArchived: false,
     environment: { id: "env-existing", name: null, branchName: "feature", providerId: null, path: "/workspace", isWorktree: true, workspaceDisplayKind: "managed-worktree" },
+    parentNotifications: "auto", experimental_statusChangedAt: updatedAt,
     host: { id: "host", name: "Local" }, createdAt: updatedAt, updatedAt, lastReadAt: updatedAt, latestAttentionAt: updatedAt,
     ...overrides,
   };
@@ -55,9 +56,9 @@ export function threadActionHost() {
   const calls: SidebarActionCall[] = [];
   const record = (call: SidebarActionCall) => { calls.push(call); return Promise.resolve({} as never); };
   const options = {
-    threadActions: (target: PluginThreadActionTarget): PluginThreadActionEntry[] => [{
+    threadActions: (thread: { id: string }): PluginThreadActionEntry[] => [{
       key: ARCHIVE_THREAD_ACTION, pluginId: "bb--core", group: "4_lifecycle",
-      action: { label: "Archive", icon: "Archive", run: async () => { calls.push({ method: "archive", threadId: target.id }); } },
+      action: { label: "Archive", icon: "Archive", run: async () => { calls.push({ method: "archive", threadId: thread.id }); } },
     }],
     sdk: { threads: {
       update: ({ threadId, title }: { threadId: string; title?: string | null }) => record({ method: "rename", threadId, title: title ?? "" }),

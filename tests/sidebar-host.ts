@@ -6,6 +6,9 @@ import { makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 // explicit test doubles; lifecycle tests control the resulting sidebar snapshot.
 export function renderSlot<Props extends object>(registration: { component: React.ComponentType<Props> }, props: Props, options: RenderSlotOptions = {}) {
   const nativeActionCalls: Array<{ key: string; threadId: string }> = [];
+  // SDK 0.6.216 resolves a thread action's target itself and hands the resolver
+  // only the thread's id, so read the row the sidebar rendered for its read state.
+  const unread = (threadId: string) => options.sidebarThreads?.threads?.find((row) => row.id === threadId)?.isUnread ?? false;
   const slot = renderSdkSlot(registration, props, {
     ...options,
     sdk: { ...options.sdk, threads: {
@@ -16,7 +19,7 @@ export function renderSlot<Props extends object>(registration: { component: Reac
       { key: "bb--core/rename", pluginId: "bb--core", group: "settings", action: { label: "Rename…", icon: "Pencil", run: async () => requestRename(thread.id) } },
       ...[
         ["open-in-split", "Open in split"],
-        [thread.isUnread ? "mark-read" : "mark-unread", thread.isUnread ? "Mark as read" : "Mark as unread"],
+        [unread(thread.id) ? "mark-read" : "mark-unread", unread(thread.id) ? "Mark as read" : "Mark as unread"],
         ["archive", "Archive conversation"],
       ].map(([id, label]) => ({
         key: `bb--core/${id}`, pluginId: "bb--core", group: "lifecycle",

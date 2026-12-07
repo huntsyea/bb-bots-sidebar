@@ -47,7 +47,7 @@ it("bounds activity to three slots and exposes the exact overflow count", () => 
 });
 
 it("counts each background-working conversation once, ignoring archived and waiting threads", () => {
-  const background = thread("background", 10, { indicator: "unread-success", isUnread: true, activity: { workflows: 2, backgroundAgents: 5, backgroundCommands: 3, planMode: 0, goals: 0 } });
+  const background = thread("background", 10, { indicator: "unread-success", isUnread: true, activity: { workflows: 2, backgroundAgents: 5, backgroundCommands: 3, planMode: 0 } });
   const view = render(<BotActivityBadge mainThreadId="main" threads={[
     running("main"), background, { ...running("archived"), isArchived: true },
     { ...running("waiting"), hasPendingInteraction: true }, thread("waiting-indicator", 1, { indicator: "waiting-for-input" }),
@@ -88,7 +88,7 @@ const app = await loadPluginApp(() => import("../app"));
 it("shows collapsed activity at the avatar without mixing bot ownership or changing child disclosure", async () => {
   const onNavigate = vi.fn();
   const rows = [running("main"), { ...running("child"), parentThreadId: "main" }, running("topic"), running("second-topic"), running("another-bot"), running("unassigned")];
-  const slot = renderSlot(app.threadLists[0]!, { activeThreadId: null, activeProjectId: "project", isCompactViewport: false, onNavigate, searchQuery: "" }, {
+  const slot = renderSlot(app.threadLists[0]!, { activeThreadId: null, activeProjectId: "project", isCompactViewport: false, onNavigate, experimental_scrollElement: document.body }, {
     sidebarThreads: { projects: [{ id: "project", name: "Shared project", isPersonal: false, href: "/projects/project", settingsHref: "/projects/project/settings" }], threads: rows },
     rpc: { bots_list: () => ({ bots: [bot, { ...bot, id: "other-bot", name: "Other bot", mainThreadId: "another-bot" }], hosts: [], sections: [], projects: [], personalProjectId, warnings: [], threadBindings: rows.filter(row => row.id !== "unassigned").map(row => ({ threadId: row.id, botId: row.id === "another-bot" ? "other-bot" : bot.id })) }) },
   });

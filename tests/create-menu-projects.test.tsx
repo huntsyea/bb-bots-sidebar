@@ -28,7 +28,7 @@ function host({ projectFailures = 0, botFailures = 0, offline = false } = {}) {
 async function mount(config: Parameters<typeof host>[0] = {}) {
   const { bots, projects, options } = host(config);
   const onNavigate = vi.fn();
-  const slot = renderSlot(app.threadLists[0]!, { activeThreadId: null, activeProjectId: null, isCompactViewport: false, onNavigate, searchQuery: "" }, options);
+  const slot = renderSlot(app.threadLists[0]!, { activeThreadId: null, activeProjectId: null, isCompactViewport: false, onNavigate, experimental_scrollElement: document.body }, options);
   await waitFor(() => expect(slot.queryByText("Loading bots…")).toBeNull());
   return { slot, bots, projects, onNavigate };
 }

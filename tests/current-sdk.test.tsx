@@ -19,7 +19,7 @@ async function mount(options: RenderSlotOptions = {}) {
     thread("pending", 5, { environment: { ...thread("p", 1).environment!, id: null } }),
   ];
   const slot = renderSlot(app.threadLists[0]!, {
-    activeThreadId: "main", activeProjectId: "project", searchQuery: "", isCompactViewport: false, onNavigate() {},
+    activeThreadId: "main", activeProjectId: "project", experimental_scrollElement: document.body, isCompactViewport: false, onNavigate() {},
   }, {
     ...options,
     sidebarThreads: { threads: rows, projects: [] },
@@ -49,19 +49,18 @@ it("shows local drafts and statuses contributed by other plugins", async () => {
   expect(slot.container.querySelector('[data-sidebar-thread-id="pending"] [data-thread-status-glyph]')).not.toBeNull();
 });
 
-it("includes another plugin's action and safely represents pending environments", async () => {
+it("includes another plugin's action on a row whose environment has no id yet", async () => {
   const run = vi.fn(async () => {});
-  const targets: Array<string | null> = [];
-  const slot = await mount({ threadActions: (target) => {
-    if (target.id === "pending") targets.push(target.environment?.id ?? null);
+  const targets: string[] = [];
+  const slot = await mount({ threadActions: (thread) => {
+    targets.push(thread.id);
     return [{ key: "example/inspect", pluginId: "example", group: "settings",
       action: { label: "Inspect with example", icon: "Search", run } }];
   } });
   fireEvent.contextMenu(slot.getByText("Conversation pending"));
   fireEvent.click(await slot.findByRole("menuitem", { name: "Inspect with example" }));
   expect(run).toHaveBeenCalledOnce();
-  expect(targets.length).toBeGreaterThan(0);
-  expect(targets.every(id => id === null)).toBe(true);
+  expect(targets).toContain("pending");
 });
 
 it("keeps typed provider session options and rejects invalid values", () => {

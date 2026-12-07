@@ -17,7 +17,7 @@ const summary: BotChangeSummary = {
 };
 
 function mount(blockers: BotChangeBlocker[] = []) {
-  const slot = renderSlot(app.threadLists[0]!, { activeThreadId: "main", activeProjectId: "project", isCompactViewport: false, onNavigate: vi.fn(), searchQuery: "" }, {
+  const slot = renderSlot(app.threadLists[0]!, { activeThreadId: "main", activeProjectId: "project", isCompactViewport: false, onNavigate: vi.fn(), experimental_scrollElement: document.body }, {
     sidebarThreads: { projects: [], threads: [thread("main", 1)] },
     rpc: {
       bots_list: () => ({ bots: [bot], hosts: [{ id: "host", name: "Example machine", connected: true }], sections: [], projects: [], threadBindings: [{ botId: bot.id, threadId: "main" }], warnings: [], personalProjectId, projectOwners: [] }),

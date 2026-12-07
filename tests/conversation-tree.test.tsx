@@ -23,7 +23,7 @@ async function mount(personal: boolean, older = false) {
     const [activeThreadId, setActiveThreadId] = useState(older ? "main" : "root");
     return <>
       <button onClick={() => setActiveThreadId("grandchild")}>Navigate grandchild</button>
-      <Sidebar activeThreadId={activeThreadId} activeProjectId={projectId} isCompactViewport={false} onNavigate={() => {}} searchQuery="" />
+      <Sidebar activeThreadId={activeThreadId} activeProjectId={projectId} isCompactViewport={false} onNavigate={() => {}} experimental_scrollElement={document.body} />
     </>;
   }
   const slot = renderSlot({ component: Host }, {}, {

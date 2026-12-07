@@ -37,7 +37,7 @@ async function mount({
   bindings = [{ botId: bot.id, threadId: "main" }, { botId: bot.id, threadId: "0" }],
 }: { bots?: BotMetadata[]; rows?: ReturnType<typeof thread>[]; bindings?: Array<{ botId: string; threadId: string }> } = {}) {
   const slot = renderSlot(app.threadLists[0]!, {
-    activeThreadId: "main", activeProjectId: "project", isCompactViewport: false, onNavigate: vi.fn(), searchQuery: "",
+    activeThreadId: "main", activeProjectId: "project", isCompactViewport: false, onNavigate: vi.fn(), experimental_scrollElement: document.body,
   }, {
     sidebarThreads: { projects: [
       { id: "project", name: "Shared project", isPersonal: false, href: "/projects/project", settingsHref: "/projects/project/settings" },

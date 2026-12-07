@@ -92,7 +92,7 @@ it("re-anchors when the sidebar re-renders its content", async () => {
 
 it("shows only bots by default and opts into unassigned chats from the + menu", async () => {
   const slot = renderSlot(app.threadLists[0]!, {
-    activeThreadId: null, activeProjectId: null, isCompactViewport: false, onNavigate: vi.fn(), searchQuery: "",
+    activeThreadId: null, activeProjectId: null, isCompactViewport: false, onNavigate: vi.fn(), experimental_scrollElement: document.body,
   }, {
     sidebarThreads: {
       projects: [sidebarProject("project", "Project"), sidebarProject("personal", "Personal", true)],

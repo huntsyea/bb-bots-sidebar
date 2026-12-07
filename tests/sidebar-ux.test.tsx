@@ -33,7 +33,7 @@ function host() {
 async function mount() {
   const slot = renderSlot(app.threadLists[0]!, {
     activeThreadId: "main-one", activeProjectId: "one", isCompactViewport: false,
-    onNavigate: vi.fn(), searchQuery: "",
+    onNavigate: vi.fn(), experimental_scrollElement: document.body,
   }, host());
   await slot.findByText("Bot one");
   return slot;

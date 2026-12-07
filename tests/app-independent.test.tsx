@@ -76,7 +76,7 @@ function host({
 async function mount(options: MountOptions = {}) {
   const onNavigate = vi.fn();
   const slot = renderSlot(app.threadLists[0]!, {
-    activeThreadId: options.activeThreadId === undefined ? "main" : options.activeThreadId, activeProjectId: "project", isCompactViewport: false, onNavigate, searchQuery: "",
+    activeThreadId: options.activeThreadId === undefined ? "main" : options.activeThreadId, activeProjectId: "project", isCompactViewport: false, onNavigate, experimental_scrollElement: document.body,
   }, host(options));
   await waitFor(() => expect(slot.queryByText("Loading bots…")).toBeNull());
   for (const toggle of slot.queryAllByRole("button", { name: /^Expand conversations for / })) fireEvent.click(toggle);

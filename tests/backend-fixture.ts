@@ -29,6 +29,7 @@ export async function backend(initialProjects: Project[] = [project()]) {
   const get = (hostId: string, path: string) => files.get(key(hostId, path));
   let sequence = 0;
   let failSpawn = false;
+  const createdEventErrors: unknown[] = [];
   let host = createFakePluginHost({ pluginId: "bots-sidebar", agentSkillIds: ["bots-sidebar"], sdk: {
     projects: {
       list: async (args) => args?.includePersonal ? [...projects, personal] : projects,
@@ -50,14 +51,17 @@ export async function backend(initialProjects: Project[] = [project()]) {
       write: async () => { throw new Error("Never write bot state to project/execution-host files"); },
     },
     threads: {
-      list: async ({ projectId, parentThreadId, archived = false, offset = 0, limit = 100 } = {}) => [...threads.values()].filter((t) => (!projectId || t.projectId === projectId) && (!parentThreadId || t.parentThreadId === parentThreadId) && Boolean(t.archivedAt) === archived).slice(offset, offset + limit),
+      list: async ({ projectId, parentThreadId, archived = false, offset = 0, limit = 100 }: { projectId?: string; parentThreadId?: string; archived?: boolean; offset?: number; limit?: number } = {}) => [...threads.values()].filter((t) => (!projectId || t.projectId === projectId) && (!parentThreadId || t.parentThreadId === parentThreadId) && Boolean(t.archivedAt) === archived).slice(offset, offset + limit),
       get: async ({ threadId }) => { const found = threads.get(threadId); if (!found) throw new Error("Thread missing"); return found; },
       spawn: async (args) => {
         if (failSpawn) throw new Error("Spawn failed");
         const value = makeThreadResponse({ id: `thread-${++sequence}`, projectId: args.projectId, originPluginId: host.bb.pluginId, parentThreadId: args.parentThreadId ?? null, createdAt: Date.now() });
         threads.set(value.id, value);
-        const created = await host.harness.behavior.emitThreadEvent("thread.created", { thread: value });
-        if (created.errors.length) throw created.errors[0];
+        // The fake host, like bb, withholds a thread event for a thread created
+        // inside the running spawn call until that call returns to the plugin,
+        // so this is fire-and-forget here; the handler's errors are recorded.
+        void host.harness.behavior.emitThreadEvent("thread.created", { thread: value })
+          .then(({ errors }) => { createdEventErrors.push(...errors); });
         if (!args.sendAt) {
           const blocks = "input" in args ? args.input! : [];
           await host.harness.inspection.registrations.hooks["message.dispatch"]!(makeMessageDispatchHookContext({ thread: value, project: { id: args.projectId }, input: { blocks, text: "" }, originPluginId: host.bb.pluginId, origin: "plugin" }));
@@ -72,7 +76,7 @@ export async function backend(initialProjects: Project[] = [project()]) {
   let store = createBotStore(host.bb);
   return {
     projects, threads, files, offline, put, get, initialConfigurations,
-    get bb() { return host.bb; }, get harness() { return host.harness; }, get store() { return store; },
+    createdEventErrors, get bb() { return host.bb; }, get harness() { return host.harness; }, get store() { return store; },
     stateDirectory(botId: string) { return join(dirname(store.databasePath), "state", botId); },
     seedLegacy(value: unknown) { const parsed = value as { id: string }; host.bb.storage.database().prepare("INSERT OR REPLACE INTO bots(id,data) VALUES (?,?)").run(parsed.id, JSON.stringify(value)); },
     setFailSpawn(value: boolean) { failSpawn = value; },

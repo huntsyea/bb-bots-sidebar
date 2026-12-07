@@ -37,7 +37,7 @@ async function mount(launchPreset?: LaunchPreset | null, owned = false) {
     },
   };
   const sidebar = async () => {
-    const slot = renderSlot(app.threadLists[0]!, { activeThreadId: "main", activeProjectId: "project", isCompactViewport: false, onNavigate: vi.fn(), searchQuery: "" }, options);
+    const slot = renderSlot(app.threadLists[0]!, { activeThreadId: "main", activeProjectId: "project", isCompactViewport: false, onNavigate: vi.fn(), experimental_scrollElement: document.body }, options);
     await slot.findByText(bot.name);
     return slot;
   };

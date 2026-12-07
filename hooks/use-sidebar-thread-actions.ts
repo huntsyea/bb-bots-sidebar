@@ -1,6 +1,5 @@
 import { useMemo } from "react";
-import { experimental_useThreadActions, useBbNavigate, useSdk } from "@get-bb/plugin-sdk/app";
-import type { PluginSidebarThread, PluginThreadActionTarget } from "@get-bb/plugin-sdk/app";
+import { useBbNavigate, useSdk } from "@get-bb/plugin-sdk/app";
 
 /** bb's own archive: archives the thread and its children, closing panes that show them. */
 export const ARCHIVE_THREAD_ACTION = "bb--core/archive";
@@ -25,17 +24,4 @@ export function useSidebarThreadActions(): SidebarThreadActions {
     setRead: async (threadId, read) => { await (read ? sdk.threads.markRead({ threadId }) : sdk.threads.markUnread({ threadId })); },
     rename: async (threadId, title) => { await sdk.threads.update({ threadId, title }); },
   }), [navigate, sdk]);
-}
-
-/** Runs bb's native archive action for one row; null while bb offers none for the thread. */
-export function useArchiveThread(thread: PluginSidebarThread): (() => void) | null {
-  const { environment } = thread;
-  const environmentId = environment?.id ?? null, environmentPath = environment?.path ?? null;
-  // A sidebar environment may lack an id; an action target's environment may not.
-  const target = useMemo<PluginThreadActionTarget>(() => ({
-    ...thread, environment: environmentId ? { id: environmentId, path: environmentPath } : null,
-  }), [thread, environmentId, environmentPath]);
-  const [entry] = experimental_useThreadActions(target, { keys: [ARCHIVE_THREAD_ACTION] });
-  if (!entry || entry.action.disabled) return null;
-  return () => { void entry.action.run(); };
 }

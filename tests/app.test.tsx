@@ -12,7 +12,7 @@ async function mount(withChat = false, status: Partial<ReturnType<typeof thread>
   const onNavigate = vi.fn();
   const slot = renderSlot(app.threadLists[0]!, {
     activeThreadId: "main", activeProjectId: "project", isCompactViewport: false,
-    onNavigate, searchQuery: "",
+    onNavigate, experimental_scrollElement: document.body,
   }, {
     sidebarThreads: {
       projects: [{ id: "project", name: "Test bot", isPersonal: false, href: "/projects/project", settingsHref: "/projects/project/settings" }, ...(withChat ? [{ id: "personal", name: "Personal", isPersonal: true, href: "/projects/project", settingsHref: "/projects/project/settings" }] : []), ...(withHidden ? [{ id: "hidden", name: "Hidden bot", isPersonal: false, href: "/projects/project", settingsHref: "/projects/project/settings" }] : [])],
