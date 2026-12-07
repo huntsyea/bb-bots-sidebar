@@ -7,13 +7,44 @@ The `upstream` remote is fetch-only (push is disabled).
 - **Base:** upstream `v1.0.0`
 - **Installed in BB from:** this directory (`bb plugin install <path>`)
 
-## Current requirements — 2026-10-20
+## Current requirements — 2026-12-06
 
-`package.json` requires BB `>=0.46.1` and Plugin SDK `>=0.6.79` (BBP-34; BB 0.47.1 ships SDK 0.6.79).
-The README now gives these same minimum versions; its former BB 0.42
-requirement is obsolete. Its Git install example selects upstream. This fork
-is installed from `/Users/huntsyea/Dev/bb-plugins/bb-bots-sidebar`.
+`package.json` requires BB `>=0.51.0` and Plugin SDK `>=0.6.216` (BBP-78; BB
+0.51.0 ships SDK 0.6.216). The SDK stays a devDependency: bb shims it at
+runtime, so nothing about it belongs in the installed production tree. The
+README gives older minimum versions; its Git install example selects upstream.
+This fork is installed from `/Users/huntsyea/Dev/bb-plugins/bb-bots-sidebar`.
 The BBP-5 merge is now in `main`. The preparation results below are historical.
+
+## Plugin SDK 0.6.216 (BBP-78)
+
+Repinned from 0.6.79 and ported to the current contract. `npm run typecheck`,
+`npm test`, `bb plugin build` and `bb plugin types --check` pass.
+
+| SDK break in 0.6.216 | How the fork handles it |
+|---|---|
+| `experimental_useThreadActions`, `experimental_ThreadActionsMenu` and `experimental_ThreadActionsContextMenu` take `{ id }` and resolve the action target themselves; `PluginThreadActionTarget.environment` now also needs `status` and `hostLifecycle`. | The hand-built target is gone (`lib/thread-action-target.ts` deleted): rows pass their `PluginSidebarThread` straight through, and the unused `useArchiveThread` helper was removed. |
+| `PluginSidebarThread` gained `parentNotifications` and `experimental_statusChangedAt`; `activity.goals` and the `goal` indicator were removed. | Fixture rows carry the new fields; `lib/conversations.ts` no longer lists the retired `goal` indicator, and the two parametrized cases for it are gone (541 → 539 tests before the adoption test below). |
+| `PluginThreadListProps` dropped the deprecated `searchQuery` and requires `experimental_scrollElement`. | Every test mount passes `document.body` as the scroll element. |
+| `PluginMentionSearchContext` requires `experimental_signal`. | The test context supplies an `AbortController` signal. |
+| `ThreadResponse.runtime` requires `failure`; `ThreadListArgs.limit` is required. | CLI test rows pass `failure: null`; the backend fixture types its `threads.list` stub args locally. |
+| The fake host withholds a thread event for a thread created inside a running `spawn`/`fork` call until that call returns, as bb does. | The backend fixture's `spawn` stub fires `thread.created` without awaiting it and records handler errors in `createdEventErrors`. |
+| `@get-bb/plugin-sdk/testing`'s thread-action resolver receives `{ id }`, not the row. | `tests/sidebar-host.ts` reads the rendered row from `sidebarThreads` for its read/unread label. |
+
+Adoptions that replaced hand-written code:
+
+| Was | Now |
+|---|---|
+| `SidebarConversationStatus` rebuilt bb's indicator precedence from `hasPendingInteraction`, `isWorking` and `indicator`. | `experimental_resolveThreadStatus` (the function bb's own lists use); the approved green/gray completion dots stay in `ConversationStatusIcon`. |
+| The Bots page was registered inside `try`/`catch`, falling back to id `bots-visible` because 0.6.79 rejected `experimental_hideFromNavigation`. | One registration with `experimental_hideFromNavigation: true`; `tests/bots-page.test.tsx` pins it. |
+| `~` in a host path was joined with `node:path` for the host's flavor. | `experimental_joinHostPath`. |
+| `botInstructions` cut bot name, id, role, SOUL and memory with `String.slice`. | `experimental_sliceUtf16Head`, so a cut never splits a surrogate pair. |
+| Title fallbacks read `displayTitle ?? title ?? titleFallback ?? "Untitled conversation"`. | The SDK-provided `displayTitle`. |
+
+Not adopted, with reasons, are listed in the BBP-78 task report: lazy-loading
+the Bots page needs a module split, and `experimental_showErrorToast`,
+`experimental_useTabVisible` and `experimental_searchPickerOptions` would
+change visible behaviour.
 
 ## Our changes
 
@@ -21,7 +52,7 @@ The BBP-5 merge is now in `main`. The preparation results below are historical.
 |---|---|
 | Threads / Bots tabs above the sidebar list. They pin BB's `sidebar.threadListProvider`. Threads follows the list chosen in Settings → Appearance. The sidebar mode module (`createSidebarMode`) owns the remember-on-read rule, the `sidebar:code-provider` KV key and the revision-checked write; server.ts only maps `sidebar_mode_get/set` to it (BBP-54). | `components/sidebar-mode-tabs.tsx`, `lib/sidebar-mode.ts`, `sidebar_mode_*` in `server.ts` and `contract.ts` |
 | The Bots list shows only bots. The unassigned Chats pane is opt-in ("Show unassigned chats" in the + menu). | `app.tsx` (`SHOW_CHATS_KEY`) |
-| Plugin SDK 0.6.79 (BBP-34; earlier 0.6.49 needed BB ≥ 0.46.1). Row actions use BB's native context menu and archive action; navigation uses the public SDK. | `app.tsx`, `components/conversation-archive-button.tsx`, tests |
+| Plugin SDK 0.6.216 (BBP-78; 0.6.79 in BBP-34, and 0.6.49 needed BB ≥ 0.46.1). Row actions use BB's native context menu and archive action; navigation uses the public SDK. | `app.tsx`, `components/conversation-archive-button.tsx`, tests |
 | `bb bots` manages bots: `show`, `create`, `update`, `projects join/leave/own/release`, `sections list/create/rename/delete`, `chat`, plus the existing `list` and `message`. Built with `defineCli`. | `lib/bots-cli.ts` |
 | Bot writes (create, update, project roles, sections, visibility, starting conversations) live in one service shared by the sidebar RPCs, the CLI and the bots' own tools. | `lib/bot-service.ts`, `server.ts` |
 | A bot change is checked as a whole before it runs (BBP-53, fixes BBP-47). `checkBotChange` returns the checked change or a coded refusal (`project_owned`, `invalid_name`, …). `applyBotChange` checks it, lets the caller confirm it, then checks again under the locks and writes. `bb bots create/update --dry-run` and the approval form both show the checked change. Updates name only the fields that change, plus one revision (`updatedAt`); the `bot_update` RPC keeps `expectedStateHashes` as an extra precondition. An update that changes nothing writes nothing. | `lib/bot-service.ts`, `lib/bots-cli.ts`, `lib/bot-change-approval.ts`, `tests/bot-service.test.ts` |
