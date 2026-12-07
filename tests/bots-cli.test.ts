@@ -94,6 +94,12 @@ it("keeps complete compliant memory inside BB instruction budget with relationsh
   expect(result.length).toBeLessThanOrEqual(4096); expect(result).toContain(memory);
   expect(BOT_GUIDANCE.length).toBeLessThanOrEqual(4096);
 });
+it("truncates instructions without splitting a surrogate pair",async () => {
+  const {a}=await setup();
+  const name="n".repeat(119)+"😀";
+  const result=botInstructions({...a,name,role:"",soul:"",memory:""});
+  expect(result).toContain(`# Bot: ${"n".repeat(119)}\nBot ID: `);
+});
 
 it("refreshes project state after ownership changes and configures the bound member",async () => {
   const {host,a,b}=await setup();

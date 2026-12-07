@@ -1,4 +1,5 @@
 import type { BotMetadata } from "../contract";
+import { experimental_sliceUtf16Head } from "@get-bb/plugin-sdk";
 import { projectContextInstructions, type BotProjectContext } from "./project-context";
 import { MEMORY_MAX_CHARS } from "./memory-limit";
 
@@ -14,11 +15,12 @@ const DYNAMIC_MAX_CHARS = 4096; // PluginAgentConfiguration.instructions SDK con
 const TRUNCATED = "\n[Truncated: use bot_read_state for complete state.]";
 function excerpt(text: string, budget: number) {
   if (budget <= 0) return "";
-  if (budget < TRUNCATED.length) return text.slice(0, budget);
-  return text.length <= budget ? text : text.slice(0, Math.max(0, budget - TRUNCATED.length)) + TRUNCATED;
+  // Never cut a surrogate pair in half; the SDK slices to the same budget.
+  if (budget < TRUNCATED.length) return experimental_sliceUtf16Head(text, budget);
+  return text.length <= budget ? text : experimental_sliceUtf16Head(text, Math.max(0, budget - TRUNCATED.length)) + TRUNCATED;
 }
 export function botInstructions(bot: BotMetadata, project?: BotProjectContext) {
-  const header = `# Bot: ${bot.name.slice(0, 120)}\nBot ID: ${bot.id.slice(0, 128)}\nRole: ${bot.role.slice(0, 80)}${project ? `\n\n## Project relationship\n${excerpt(projectContextInstructions(project), 550)}` : ""}\n\n## Identity (SOUL.md)\n`;
+  const header = `# Bot: ${experimental_sliceUtf16Head(bot.name, 120)}\nBot ID: ${experimental_sliceUtf16Head(bot.id, 128)}\nRole: ${experimental_sliceUtf16Head(bot.role, 80)}${project ? `\n\n## Project relationship\n${excerpt(projectContextInstructions(project), 550)}` : ""}\n\n## Identity (SOUL.md)\n`;
   // Existing oversized memory remains readable through the tool; never trim storage.
   const memory = `\n\n## Memory (MEMORY.md)\n${excerpt(bot.memory, MEMORY_MAX_CHARS)}`;
   const soulBudget = Math.min(1300, DYNAMIC_MAX_CHARS - header.length - memory.length);

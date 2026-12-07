@@ -1,4 +1,5 @@
 import { posix, win32 } from "node:path";
+import { experimental_joinHostPath } from "@get-bb/plugin-sdk";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { ProjectCreateInput } from "../contract";
 import type { BotStore } from "./bot-store";
@@ -76,7 +77,9 @@ export async function resolveHostPath(bb: BbPluginApi, hostId: string, path: str
   const { home, kind } = await hostHome(bb, hostId);
   if (trimmed === "~" || trimmed.startsWith("~/") || trimmed.startsWith("~\\")) {
     const rest = trimmed === "~" ? "" : trimmed.slice(2);
-    const joined = rest ? api(kind).join(home, rest) : home;
+    // The SDK joins host paths without the plugin having to know the host's flavor.
+    const joined = rest ? experimental_joinHostPath({ rootPath: home, relativePath: rest }) : home;
+    if (!joined) throw new Error("Project path must be an absolute path.");
     return normalizeHostPath(joined, kind, options);
   }
   return normalizeHostPath(trimmed, kind, options);

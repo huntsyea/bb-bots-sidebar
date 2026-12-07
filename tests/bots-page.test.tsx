@@ -28,9 +28,9 @@ function host(bots: BotMetadata[] = [
   };
 }
 
-it("registers one page with its own sidebar and a Bots section in Settings", () => {
+it("registers one page with its own sidebar, hidden from navigation, and a Bots section in Settings", () => {
   expect(app.navPanels).toHaveLength(1);
-  expect(app.navPanels[0]).toMatchObject({ title: "Bots", path: "bots" });
+  expect(app.navPanels[0]).toMatchObject({ title: "Bots", path: "bots", experimental_hideFromNavigation: true });
   expect(app.navPanels[0]!.experimental_sidebar).toBeTypeOf("function");
   expect(app.settingsSections.map((section) => ({ id: section.id, title: section.title }))).toEqual([{ id: "bots", title: "Bots" }]);
 });
