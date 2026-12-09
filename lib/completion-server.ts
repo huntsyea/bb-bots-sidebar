@@ -74,14 +74,24 @@ export function createCompletion(bb: BbPluginApi, store: BotStore, publish: () =
   const reopenCompleted = (threadId: string, at = Date.now()): boolean =>
     db.prepare("UPDATE thread_completion SET completed_at = NULL, reopened_at = ? WHERE thread_id = ? AND completed_at IS NOT NULL").run(at, threadId).changes > 0;
 
-  async function listThreads(): Promise<SdkThread[]> {
-    const result: SdkThread[] = [];
+  /**
+   * Live conversations: `visible` are the rows a sidebar shows, `all` also keeps
+   * hidden ones. Archiving cascades natively through every child, so the safety
+   * check below needs the whole subtree, hidden or not.
+   */
+  async function listThreads(): Promise<{ visible: SdkThread[]; all: SdkThread[] }> {
+    const visible: SdkThread[] = [];
+    const all: SdkThread[] = [];
     for (let offset = 0; ; offset += 100) {
       const page = await bb.sdk.threads.list({ archived: false, offset, limit: 100 });
-      result.push(...page.filter((thread) => thread.archivedAt === null && thread.deletedAt === null && thread.visibility !== "hidden"));
+      for (const thread of page) {
+        if (thread.archivedAt !== null || thread.deletedAt !== null) continue;
+        all.push(thread);
+        if (thread.visibility !== "hidden") visible.push(thread);
+      }
       if (page.length < 100) break;
     }
-    return result;
+    return { visible, all };
   }
 
   function botThreads(threads: readonly SdkThread[]) {
@@ -103,23 +113,31 @@ export function createCompletion(bb: BbPluginApi, store: BotStore, publish: () =
       try {
         const settings = await readSettings();
         if (!settings.autoComplete && !settings.autoArchive) return { completed: [], archived: [] };
-        const [threads, workflowOwners] = await Promise.all([listThreads(), liveWorkflowOwners()]);
-        const { byBot } = botThreads(threads);
+        const [listing, workflowOwners] = await Promise.all([listThreads(), liveWorkflowOwners()]);
+        const { byBot } = botThreads(listing.visible);
         const now = Date.now();
         const current = records();
         const completed: string[] = [];
-        const archived: string[] = [];
+        const candidates: string[] = [];
+        // A running BB workflow keeps the conversation that started it open.
+        const view = (thread: SdkThread) => { const row = toCompletionThread(thread); return workflowOwners.has(row.id) ? { ...row, busy: true } : row; };
         for (const [botId, list] of byBot) {
           const bot = store.get(botId);
           if (!bot) continue;
-          // A running BB workflow keeps the conversation that started it open.
-          const view = list.map((thread) => { const row = toCompletionThread(thread); return workflowOwners.has(row.id) ? { ...row, busy: true } : row; });
-          const mainId = mainConversationId(view, bot.threadOrder, current);
-          const decision = decideCompletion({ threads: view, records: current, mainId, now, settings });
+          const threads = list.map(view);
+          const mainId = mainConversationId(threads, bot.threadOrder, current);
+          const decision = decideCompletion({ threads, records: current, mainId, now, settings });
           completed.push(...decision.complete);
-          archived.push(...decision.archive);
+          candidates.push(...decision.archive);
         }
         if (completed.length) { markCompleted(completed, now); publish(); }
+        // One bot's decision only sees its own conversations, but native archive
+        // cascades the whole subtree, including children that belong to another bot
+        // or to none. Skip a candidate while any descendant is pinned, working, or
+        // waiting for input, whoever owns it.
+        const entire = listing.all.map(view);
+        const unsafe = new Set(entire.filter((thread) => thread.pinned || thread.busy).map((thread) => thread.id));
+        const archived = candidates.filter((threadId) => descendantIds(entire, threadId).every((childId) => !unsafe.has(childId)));
         for (const threadId of archived) {
           try { await bb.sdk.threads.archive({ threadId }); }
           catch (error) { bb.log.warn(`Could not auto-archive ${threadId}: ${error instanceof Error ? error.message : String(error)}`); }
@@ -134,7 +152,7 @@ export function createCompletion(bb: BbPluginApi, store: BotStore, publish: () =
   async function setCompleted(threadId: string, completed: boolean) {
     const now = Date.now();
     if (!completed) { reopen(threadId, now); publish(); return { ok: true as const, threadIds: [threadId] }; }
-    const threads = await listThreads();
+    const { visible: threads } = await listThreads();
     const target = threads.find((thread) => thread.id === threadId);
     if (!target) throw new Error("This conversation is archived or no longer available.");
     const ids = [threadId, ...descendantIds(threads, threadId)];
