@@ -6,11 +6,13 @@ import { conversationRoots, orderConversations } from "./conversation-order";
  * A bot's visible conversations, ordered. Ownership is answered in memory over
  * the listed rows with resolveOwner's rule (explicit binding; else a bound
  * parent or source; else continue via `parent ?? source`), so only an ancestor
- * missing from the list costs a lookup.
+ * missing from the list costs a lookup. An explicit "No bot" stops inheritance
+ * where it is, exactly as resolveOwner stops its walk.
  */
 export async function listBotConversations(
   bb: BbPluginApi, bot: BotMetadata,
   owner: (threadId: string) => string | null,
+  detached: (threadId: string) => boolean,
   resolveOwner: (id: string, persist: boolean) => Promise<string | null>,
 ) {
   type Row = Awaited<ReturnType<typeof bb.sdk.threads.list>>[number];
@@ -29,6 +31,7 @@ export async function listBotConversations(
       if (known.has(current)) { found = known.get(current)!; break; }
       const explicit = owner(current);
       if (explicit) { found = explicit; break; }
+      if (detached(current)) break;
       const row = byId.get(current);
       if (!row) { found = await resolveOwner(current, false); break; }
       chain.push(current);

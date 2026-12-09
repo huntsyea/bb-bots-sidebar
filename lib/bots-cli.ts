@@ -357,7 +357,7 @@ export function registerBotsCli(bb: BbPluginApi, { store, service, resolveOwner,
           const message = positionals.message.trim();
           if (!message || message.length > MESSAGE_MAX_CHARS) throw new PluginCliError(`Message must contain 1-${MESSAGE_MAX_CHARS} characters`, { code: "invalid_message" });
           const bot = botFor(positionals.bot);
-          const threadId = options.thread ?? mainConversationId((await listBotConversations(bb, bot, store.owner, resolveOwner)).rows.map(toCompletionThread), bot.threadOrder, completionRecords()) ?? undefined;
+          const threadId = options.thread ?? mainConversationId((await listBotConversations(bb, bot, store.owner, store.detached, resolveOwner)).rows.map(toCompletionThread), bot.threadOrder, completionRecords()) ?? undefined;
           if (!threadId) throw new PluginCliError("This bot has no visible conversation. Start one with bb bots chat, or choose a bound conversation with --thread.", { code: "no_conversation" });
           if (ctx.threadId === threadId) throw new PluginCliError("Cannot message the current conversation. Choose another bot or conversation.", { code: "self_message" });
           ctx.signal?.throwIfAborted();
@@ -447,6 +447,8 @@ export function registerBotsCli(bb: BbPluginApi, { store, service, resolveOwner,
         visited.add(id);
         owner = direct.get(id);
         if (owner) break;
+        // An explicit "No bot" stops inheritance here, as it does for routing.
+        if (store.detached(id)) break;
         const ancestor = byId.get(id);
         if (!ancestor) { owner = await resolveOwner(id, false) ?? undefined; break; }
         id = ancestor.parentThreadId ?? ancestor.sourceThreadId;
