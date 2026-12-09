@@ -7,7 +7,10 @@ import { BotActivityBadge } from "../components/bot-activity-badge";
 import { BotNotificationPulse } from "../components/bot-notification-pulse";
 import { bot, personalProjectId, thread } from "./fixtures";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 const running = (id: string) => thread(id, 100, { indicator: "runtime" });
 
 it("shows a dedicated main spinner even with no other active conversations", () => {
@@ -125,6 +128,25 @@ it("does not pulse on a mount that is already unread, and stops after the animat
     shell().dispatchEvent(new Event("animationend", { bubbles: true }));
     shell().dispatchEvent(new Event("webkitAnimationEnd", { bubbles: true }));
   });
+  expect(shell().hasAttribute("data-pulse")).toBe(false);
+});
+
+it("expires a pulse without animationend, so reduced motion never leaves it set", () => {
+  vi.useFakeTimers();
+  const view = render(<BotNotificationPulse unreadDone={false} unreadError={false} dropActive={false}>avatar</BotNotificationPulse>);
+  const shell = () => view.container.querySelector<HTMLElement>(".bot-icon-shell")!;
+  view.rerender(<BotNotificationPulse unreadDone unreadError={false} dropActive={false}>avatar</BotNotificationPulse>);
+  expect(shell().getAttribute("data-pulse")).toBe("done");
+  act(() => { vi.advanceTimersByTime(1400); });
+  expect(shell().hasAttribute("data-pulse")).toBe(false);
+});
+
+it("clears an in-flight pulse as soon as the conversation is read", () => {
+  const view = render(<BotNotificationPulse unreadDone={false} unreadError={false} dropActive={false}>avatar</BotNotificationPulse>);
+  const shell = () => view.container.querySelector<HTMLElement>(".bot-icon-shell")!;
+  view.rerender(<BotNotificationPulse unreadDone unreadError={false} dropActive={false}>avatar</BotNotificationPulse>);
+  expect(shell().getAttribute("data-pulse")).toBe("done");
+  view.rerender(<BotNotificationPulse unreadDone={false} unreadError={false} dropActive={false}>avatar</BotNotificationPulse>);
   expect(shell().hasAttribute("data-pulse")).toBe(false);
 });
 

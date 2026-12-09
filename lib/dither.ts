@@ -9,7 +9,7 @@ export type DitherFrame = { shade: string; light: string };
 
 type Vec3 = readonly [number, number, number];
 type Sample = { d: number; l: number };
-type Solid = (u: number, v: number, light: Vec3) => Sample | null;
+type Solid = (u: number, v: number, light: Vec3, frame: number) => Sample | null;
 
 const GRID_MIN = 10;
 const GRID_MAX = 32;
@@ -17,9 +17,9 @@ const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
 const clamp = (value: number, min = 0, max = 1) => Math.min(max, Math.max(min, value));
 
-/** Whole-pixel cells: 30px is 15 cells, 48px is 24. */
+/** One cell per pixel below 24px; whole 2px cells above it. */
 export function gridForSize(size: number): number {
-  return clamp(Math.round(size / 2), GRID_MIN, GRID_MAX);
+  return clamp(size < 24 ? Math.round(size) : Math.round(size / 2), GRID_MIN, GRID_MAX);
 }
 
 function normalize([x, y, z]: Vec3): Vec3 {
@@ -40,7 +40,7 @@ function lit(normal: Vec3, light: Vec3): number {
   return 0.14 + 0.86 * Math.max(0, nx * light[0] + ny * light[1] + nz * light[2]);
 }
 
-/** Signed distance to a convex polygon: positive inside, in grid units. */
+/** Signed distance to a convex polygon: positive inside. */
 function polygonField(u: number, v: number, points: ReadonlyArray<readonly [number, number]>): number {
   let field = Infinity;
   for (let index = 0; index < points.length; index++) {
@@ -54,20 +54,50 @@ function polygonField(u: number, v: number, points: ReadonlyArray<readonly [numb
   return field;
 }
 
-const CAPSULE_HALF = 0.3;
-const CAPSULE_RADIUS = 0.44;
+const CAPSULE_HALF = 0.32;
+const CAPSULE_RADIUS = 0.56;
 const TORUS_MAJOR = 0.66;
 const TORUS_MINOR = 0.34;
-const CUBE_HALF = 0.66;
-const CUBE_OUTLINE = [[0, -0.8], [CUBE_HALF, -0.4], [CUBE_HALF, 0.4], [0, 0.8], [-CUBE_HALF, 0.4], [-CUBE_HALF, -0.4]] as const;
-const CUBE_TOP: Vec3 = [0, -0.58, 0.81];
-const CUBE_LEFT: Vec3 = [-0.68, 0.2, 0.7];
-const CUBE_RIGHT: Vec3 = [0.68, 0.2, 0.7];
-const OCTA_OUTLINE = [[0, -0.9], [0.76, 0], [0, 0.9], [-0.76, 0]] as const;
-const CONE_APEX = -0.86;
-const CONE_BASE = 0.56;
-const CONE_HALF = 0.72;
-const CONE_RY = 0.26;
+const CUBE_HALF = 0.9;
+const CUBE_TOP = -0.93;
+const CUBE_OUTLINE = [[0, CUBE_TOP], [CUBE_HALF, CUBE_TOP / 2], [CUBE_HALF, -CUBE_TOP / 2], [0, -CUBE_TOP], [-CUBE_HALF, -CUBE_TOP / 2], [-CUBE_HALF, CUBE_TOP / 2]] as const;
+const CUBE_NORMALS: readonly Vec3[] = [[0, -0.58, 0.81], [-0.62, 0.2, 0.72], [0.62, 0.2, 0.72]];
+const CUBE_TONES = [0.92, 0.6, 0.22] as const;
+const OCTA_X = 0.98;
+const OCTA_OUTLINE = [[0, -OCTA_X], [OCTA_X, 0], [0, OCTA_X], [-OCTA_X, 0]] as const;
+const OCTA_NORMALS: readonly Vec3[] = [[-0.62, -0.54, 0.57], [0.62, -0.54, 0.57], [-0.62, 0.54, 0.57], [0.62, 0.54, 0.57]];
+const OCTA_TONES = [0.96, 0.7, 0.44, 0.2] as const;
+const CONE_APEX = -0.95;
+const CONE_BASE = 0.6;
+const CONE_HALF = 0.95;
+const CONE_RY = 0.32;
+
+/** Flat face tones stay clearly separated; the rank ladder reshuffles as the light turns. */
+const FRAME_DRIFT = [0, 0.09, -0.06, 0.15] as const;
+
+function rankTones(dots: readonly number[], ladder: readonly number[]): number[] {
+  const tones: number[] = [];
+  [...dots.keys()]
+    .sort((a, b) => dots[b]! - dots[a]! || a - b)
+    .forEach((face, rank) => { tones[face] = ladder[rank]!; });
+  return tones;
+}
+
+function facetTone(tone: number, u: number, v: number, light: Vec3, frame: number): number {
+  const drift = FRAME_DRIFT[frame % 4]! * (0.5 + 0.3 * (u + v));
+  const gradient = 0.06 * clamp(-(u * light[0] + v * light[1]), -0.5, 0.5);
+  return clamp(tone + drift + gradient);
+}
+
+function faceDots(normals: readonly Vec3[], light: Vec3): number[] {
+  return normals.map((normal) => {
+    const [nx, ny, nz] = normalize(normal);
+    return Math.max(0, nx * light[0] + ny * light[1] + nz * light[2]);
+  });
+}
+
+const CUBE_FRAME_TONES = [0, 1, 2, 3].map((frame) => rankTones(faceDots(CUBE_NORMALS, lightFor(frame)), CUBE_TONES));
+const OCTA_FRAME_TONES = [0, 1, 2, 3].map((frame) => rankTones(faceDots(OCTA_NORMALS, lightFor(frame)), OCTA_TONES));
 
 const sphere: Solid = (u, v, light) => {
   const r2 = u * u + v * v;
@@ -95,13 +125,13 @@ const capsule: Solid = (u, v, light) => {
   return { d: CAPSULE_RADIUS - r, l: lit([nx, ny, Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny))], light) };
 };
 
-const cube: Solid = (u, v, light) => {
-  const d = polygonField(u, v, CUBE_OUTLINE);
-  if (d < -0.12) return null;
-  // Top rhombus, then the left or right face, with a slight positional gradient.
-  const topHalf = v <= -0.4 ? (v + 0.8) / 0.4 : Math.max(0, -v / 0.4);
-  const normal = v <= 0 && Math.abs(u) <= CUBE_HALF * topHalf ? CUBE_TOP : u <= 0 ? CUBE_LEFT : CUBE_RIGHT;
-  return { d, l: clamp(lit(normal, light) + 0.07 * clamp(-(u * light[0] + v * light[1]), -0.5, 0.5)) };
+const cube: Solid = (u, v, light, frame) => {
+  if (polygonField(u, v, CUBE_OUTLINE) < 0) return null;
+  // Top rhombus between the top vertex and the centre, then the left or right face.
+  const half = -CUBE_TOP / 2;
+  const topHalf = CUBE_HALF * (v <= CUBE_TOP / 2 ? (v - CUBE_TOP) / half : -v / half);
+  const face = v <= 0 && Math.abs(u) <= topHalf ? 0 : u <= 0 ? 1 : 2;
+  return { d: 1, l: facetTone(CUBE_FRAME_TONES[frame % 4]![face]!, u, v, light, frame) };
 };
 
 const cone: Solid = (u, v, light) => {
@@ -114,11 +144,10 @@ const cone: Solid = (u, v, light) => {
   return { d, l: clamp(1.05 - falloff * 1.15) };
 };
 
-const octahedron: Solid = (u, v, light) => {
-  const d = polygonField(u, v, OCTA_OUTLINE);
-  if (d < -0.12) return null;
-  const normal: Vec3 = [u < 0 ? -0.62 : 0.62, v < 0 ? -0.54 : 0.54, 0.57];
-  return { d, l: clamp(lit(normal, light) + 0.07 * clamp(-(u * light[0] + v * light[1]), -0.5, 0.5)) };
+const octahedron: Solid = (u, v, light, frame) => {
+  if (polygonField(u, v, OCTA_OUTLINE) < 0) return null;
+  const face = (u < 0 ? 0 : 1) + (v < 0 ? 0 : 2);
+  return { d: 1, l: facetTone(OCTA_FRAME_TONES[frame % 4]![face]!, u, v, light, frame) };
 };
 
 const SOLIDS: Record<AvatarSolid, Solid> = { sphere, torus, capsule, cube, cone, octahedron };
@@ -133,7 +162,7 @@ function render(grid: number, frame: number, sample: Solid): DitherFrame {
     for (let x = 0; x <= grid; x++) {
       let tone: "shade" | "light" | null = null;
       if (x < grid) {
-        const result = sample(((x + 0.5) * 2) / grid - 1, ((y + 0.5) * 2) / grid - 1, light);
+        const result = sample(((x + 0.5) * 2) / grid - 1, ((y + 0.5) * 2) / grid - 1, light, frame);
         if (result) {
           const threshold = (BAYER4[(y & 3) * 4 + (x & 3)]! + 0.5) / 16;
           if (0.5 + result.d * grid * 0.5 > threshold) tone = result.l > threshold ? "light" : "shade";

@@ -51,7 +51,7 @@ export function BotIcon({
           <path fill={to} d={face.light} />
         </>
       )}
-      {selected ? <rect className="bot-selected-ring" x="0.375" y="0.375" width={grid - 0.75} height={grid - 0.75} rx="0.5" strokeWidth="0.75" /> : null}
+      {selected ? <rect className="bot-selected-ring" x="0.375" y="0.375" width={grid - 0.75} height={grid - 0.75} rx="0.5" fill="none" strokeWidth="0.75" /> : null}
     </svg>
   );
 }

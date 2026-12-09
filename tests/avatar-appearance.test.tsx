@@ -50,9 +50,19 @@ it("shows a thin foreground ring for the selected bot and a single frame when id
   const { container } = render(<BotIcon avatar={{ ...base, solid: "torus" }} size={30} label="Bot" selected />);
   const svg = container.querySelector("svg.bot-avatar")!;
   expect(svg.getAttribute("viewBox")).toBe("0 0 15 15");
-  expect(svg.querySelector(".bot-selected-ring")).not.toBeNull();
+  const ring = svg.querySelector(".bot-selected-ring");
+  expect(ring?.getAttribute("fill")).toBe("none");
+  expect(ring?.getAttribute("stroke")).toBeNull();
   expect(svg.querySelectorAll(".bot-dither-frame")).toHaveLength(0);
   expect(svg.querySelectorAll("path").length).toBe(2);
+});
+
+it("keeps one cell per pixel at 20px and two-pixel cells from 24px", () => {
+  const { container: small, unmount } = render(<BotIcon avatar={{ ...base, solid: "cube" }} size={20} label="Small" />);
+  expect(small.querySelector("svg.bot-avatar")?.getAttribute("viewBox")).toBe("0 0 20 20");
+  unmount();
+  const { container: large } = render(<BotIcon avatar={{ ...base, solid: "cube" }} size={24} label="Large" />);
+  expect(large.querySelector("svg.bot-avatar")?.getAttribute("viewBox")).toBe("0 0 12 12");
 });
 
 it("stacks four dithered shimmer frames while working", () => {

@@ -12,10 +12,12 @@ function cells(path: string): Array<[number, number]> {
   return result;
 }
 
-it("maps sizes to whole-pixel grids between 10 and 32 cells", () => {
+it("uses one cell per pixel below 24px and whole 2px cells above it", () => {
+  expect(gridForSize(20)).toBe(20);
+  expect(gridForSize(23)).toBe(23);
+  expect(gridForSize(24)).toBe(12);
   expect(gridForSize(30)).toBe(15);
   expect(gridForSize(48)).toBe(24);
-  expect(gridForSize(20)).toBe(10);
   expect(gridForSize(8)).toBe(10);
   expect(gridForSize(200)).toBe(32);
 });
@@ -29,7 +31,7 @@ it("is deterministic and memoized per solid, grid and frame", () => {
 });
 
 it("renders every solid inside the grid with both tones", () => {
-  for (const grid of [10, 15, 24, 32]) {
+  for (const grid of [10, 15, 20, 24, 32]) {
     for (const solid of AVATAR_SOLID_IDS) {
       const frame = ditherSolid(solid, grid);
       expect(frame.shade.length, `${solid} shade @${grid}`).toBeGreaterThan(0);
