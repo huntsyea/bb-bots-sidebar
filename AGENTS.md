@@ -230,7 +230,8 @@ or reintroduce hover toolbars when making unrelated changes.
 - Thread bot picker: every thread's header (a slim right-aligned `experimental_threadHeaderRow`,
   because SDK 0.6.216 retires the inline header-action slot and its header thread action
   cannot hold a picker) and Info tab (`experimental_threadInfoRow`, thread group) show its
-  bot as a "No bot"/bot select, registered regardless of which thread list is active. This explicit user choice is the
+  bot as a "No bot"/bot select, registered regardless of which thread list is active. The
+  header row renders nothing when the thread has no bot (assign from the Info tab). This explicit user choice is the
   one place a conversation may move between bots (`conversation_set_bot`): its subtree
   in the old bot moves with it, the target joins a work project as Member, and main
   pointers stay. "No bot" writes `thread_detached`, which stops parent/fork inheritance

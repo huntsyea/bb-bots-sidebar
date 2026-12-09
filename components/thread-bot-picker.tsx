@@ -97,14 +97,15 @@ function BotPicker({ value, pending, choose, variant }: ThreadBotState & { varia
 }
 
 /**
- * Thread header: assign the open thread to a bot or to none, whichever sidebar
- * is shown. SDK 0.6.216 retires the inline header-action slot (its only
+ * Thread header: show and change the open thread's bot, whichever sidebar is
+ * shown. Hidden when the thread has no bot. SDK 0.6.216 retires the inline header-action slot (its only
  * replacement, a header thread action, cannot hold a picker), so the picker
  * sits at the right of the slim header row above the timeline.
  */
 export function ThreadBotHeaderRow({ threadId }: ExperimentalThreadHeaderRowProps) {
   const bot = useThreadBot(threadId);
-  if (!bot.value) return null;
+  // Empty stays empty: with no bot the header shows nothing; the Info tab still assigns one.
+  if (!bot.value?.botId) return null;
   return <div className="thread-bot-header-row flex items-center justify-end gap-1.5 px-2 pb-0.5 text-[10px] text-muted-foreground">
     <span>Bot</span><BotPicker {...bot} variant="header" />
   </div>;

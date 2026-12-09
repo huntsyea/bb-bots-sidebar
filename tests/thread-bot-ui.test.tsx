@@ -38,8 +38,17 @@ it("moves the thread between bots and to No bot from the header", async () => {
   selectOption(trigger, "Nova,Research"); // jsdom drops the sr-only separator space
   await waitFor(() => expect(slot.inspection.rpcCalls.filter((entry) => entry.method === "conversation_set_bot").map((entry) => entry.input)).toEqual([{ threadId: "thread", botId: "nova" }]));
   selectOption(await slot.findByRole("combobox", { name: "Bot: Nova. Change bot" }), "No bot");
-  await slot.findByRole("combobox", { name: "No bot. Assign to a bot" });
-  expect(slot.inspection.rpcCalls.at(-2)?.input).toEqual({ threadId: "thread", botId: null });
+  // With no bot the header row shows nothing.
+  await waitFor(() => expect(slot.queryByRole("combobox")).toBeNull());
+  expect(slot.inspection.rpcCalls.filter((entry) => entry.method === "conversation_set_bot").at(-1)?.input).toEqual({ threadId: "thread", botId: null });
+});
+
+it("shows nothing in the header when the thread has no bot", async () => {
+  const Header = app.threadHeaderRows[0]!.component;
+  const slot = mount(Header as never, { threadId: "thread", projectId: "project", environment: null }, { botId: null, explicit: false, detached: false, bots: [atlas] });
+  await waitFor(() => expect(slot.inspection.rpcCalls.some((entry) => entry.method === "thread_bot")).toBe(true));
+  expect(slot.queryByRole("combobox")).toBeNull();
+  expect(slot.queryByText("Bot")).toBeNull();
 });
 
 it("shows the bot in the Info tab and refreshes when bots change", async () => {
