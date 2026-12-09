@@ -55,12 +55,15 @@ Codex review fixes after the merge (each with a regression test that failed firs
 | `listBotConversations` (BBP-57) ignored `thread_detached`, so moving a parent carried a "No bot" child to the new bot and cleared its marker. | The in-memory resolver takes the detachment lookup and stops its walk at a detached conversation; `bb bots list`'s activity walk stops there too. |
 | `ownersByThread` ignored detachment, so the schedule completed a "No bot" conversation. | The completion walk stops at a detached conversation, so it and anything inheriting through it belong to no bot. |
 | `routeNewThread` fell through to project-default routing, so a pending "No bot" conversation was rebound on its first message. | Routing returns early for a detached conversation, and the store's project-default binder refuses to bind or clear one. |
-| Handoff placement worked only when the source was already in `threadOrder`, so a handoff of an older unordered conversation became main. | `adoptInherited` takes the branch's effective order, pins what precedes an unordered source, and inserts the handoff in that slot. |
+| Handoff placement worked only when the source was already in `threadOrder`, so a handoff of an older unordered conversation became main. | `adoptInherited` takes the branch's effective order and inserts the handoff in the source's slot, still preserving every stored entry. |
+| The listing did not ask for hidden rows, so a pinned or working hidden descendant never reached the cascade check; the fake host also ignored `includeHidden`. | The listing passes `includeHidden: true`, and the fixture's `threads.list` stub filters hidden rows unless asked, like the SDK. |
+| The cascade guard only refused pinned or busy descendants, so a child that was another bot's idle main, or an unfinished detached child, was archived with its parent. | A candidate is archived only when every descendant would itself be archivable: no bot's main, not pinned/busy/pending, and completed (or completed by its own bot's decision in this pass). Anything else skips and retries. |
+| Rebuilding the order from the branch's roots dropped `threadOrder` entries of other branches when placing a handoff before an unordered source. | The placement merges: the handoff goes after the last already-ordered conversation preceding its source, still-unordered ones are pinned before it, and every existing entry keeps its position. |
 
-Validation: `npm run typecheck`, `npm test` (619 tests in 60 files: 571 before the
-merge, 611 after it, 8 regression tests for the review) and `bb plugin build .`
-pass in the isolated worktree. No plugin was reloaded or installed and no live
-data was touched.
+Validation: `npm run typecheck`, `npm test` (623 tests in 60 files: 571 before the
+merge, 611 after it, 12 regression tests for the two reviews) and
+`bb plugin build .` pass in the isolated worktree. No plugin was reloaded or
+installed and no live data was touched.
 
 ## Current requirements — 2026-12-06
 

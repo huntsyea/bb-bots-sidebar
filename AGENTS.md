@@ -248,7 +248,8 @@ or reintroduce hover toolbars when making unrelated changes.
   `threadOrder` so a handoff of the main becomes main. For a bot with no manual order,
   the placement pins the conversations that already precede the continued one in the
   effective newest-first order, so a handoff of an older conversation never sorts to
-  the top and becomes main. Never reassign on later mentions,
+  the top and becomes main. The insertion merges into the stored order, so ids of
+  other branches (reordered children) keep their relative positions. Never reassign on later mentions,
   for non-pending threads, or from unassigned chats (project default applies instead).
 - Workflows: live BB workflow runs appear as virtual child rows of the conversation that
   started them (after real children; not threads, no complete/archive). The source is
@@ -270,8 +271,11 @@ or reintroduce hover toolbars when making unrelated changes.
   never touch the main, pinned, or busy conversations. A parent auto-completes only after
   its whole subtree qualifies. Auto-archive only archives top-most fully completed subtrees,
   and only after checking the whole native subtree — hidden rows and children owned by
-  another bot included — because native archive cascades: any pinned, working, or
-  waiting-for-input descendant keeps the whole subtree in place.
+  another bot included — because native archive cascades. A candidate is archived only when
+  every descendant would itself be archivable: no bot's main, not pinned, working, or waiting
+  for input, and either completed or completed by its own bot's decision in the same pass.
+  An unowned, detached, or other-bot conversation that is not complete keeps the whole
+  subtree in place; the next pass retries.
 - Completed conversation status is a green dot when unviewed, then a smaller gray
   dot after viewing—not a checkmark. Preserve working/waiting/error indicators.
 - Unassigned Chats may be assigned through the dialog or dragged onto a bot row.
