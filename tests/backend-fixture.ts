@@ -62,7 +62,7 @@ export async function backend(initialProjects: Project[] = [project()]) {
       write: async () => { throw new Error("Never write bot state to project/execution-host files"); },
     },
     threads: {
-      list: async ({ projectId, parentThreadId, archived = false, offset = 0, limit = 100 }: { projectId?: string; parentThreadId?: string; archived?: boolean; offset?: number; limit?: number } = {}) => [...threads.values()].filter((t) => (!projectId || t.projectId === projectId) && (!parentThreadId || t.parentThreadId === parentThreadId) && Boolean(t.archivedAt) === archived).slice(offset, offset + limit),
+      list: async ({ projectId, parentThreadId, archived = false, includeHidden = false, offset = 0, limit = 100 }: { projectId?: string; parentThreadId?: string; archived?: boolean; includeHidden?: boolean; offset?: number; limit?: number } = {}) => [...threads.values()].filter((t) => (!projectId || t.projectId === projectId) && (!parentThreadId || t.parentThreadId === parentThreadId) && Boolean(t.archivedAt) === archived && (includeHidden || t.visibility !== "hidden")).slice(offset, offset + limit),
       get: async ({ threadId }) => { const found = threads.get(threadId); if (!found) throw new Error("Thread missing"); return found; },
       spawn: async (args) => {
         if (failSpawn) throw new Error("Spawn failed");

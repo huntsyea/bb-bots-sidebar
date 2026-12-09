@@ -30,6 +30,27 @@ describe("automatic completion", () => {
     expect(await completions()).toEqual(ids.filter((id) => id !== main).sort());
   });
 
+  it("never auto-archives a conversation whose hidden child is pinned or working", async () => {
+    const host = await backend(); instances.push(host);
+    const bot = await host.create("Atlas");
+    const old = Date.now() - 4 * DAY;
+    const created = async () => ((await host.harness.behavior.callRpc("conversation_create", { botId: bot.id, request: request(PERSONAL_ID) })) as { threadId: string }).threadId;
+    const root = await created();
+    const main = await created();
+    for (const [index, id] of [root, main].entries()) host.threads.set(id, { ...host.threads.get(id)!, createdAt: old + index, updatedAt: old + index, latestAttentionAt: old + index });
+    // A hidden conversation (a plugin's agent thread, say) can still be a child, and
+    // native archive takes it too. `threads.list` omits hidden rows unless asked.
+    host.threads.set("hidden-child", makeThreadResponse({ id: "hidden-child", projectId: PERSONAL_ID, parentThreadId: root, visibility: "hidden", pinnedAt: 5, createdAt: old, updatedAt: old, latestAttentionAt: old }));
+    const archived: string[] = [];
+    host.harness.inspection.sdk.stub("threads.archive", async ({ threadId }: { threadId: string }) => {
+      archived.push(threadId); const row = host.threads.get(threadId)!; host.threads.set(threadId, { ...row, archivedAt: Date.now() }); return row;
+    });
+    await host.harness.behavior.setSettings({ autoComplete: true, autoArchive: true, autoArchiveAfterDays: 0 });
+    await host.harness.behavior.runSchedule("auto-complete");
+    expect(archived).not.toContain(root);
+    expect(host.threads.get("hidden-child")!.archivedAt).toBeNull();
+  });
+
   it("never completes or archives a conversation the user set to No bot", async () => {
     const { host, ids, completions } = await setup();
     const old = Date.now() - 4 * DAY;

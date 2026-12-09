@@ -92,7 +92,9 @@ export function createCompletion(bb: BbPluginApi, store: BotStore, publish: () =
     const visible: SdkThread[] = [];
     const all: SdkThread[] = [];
     for (let offset = 0; ; offset += 100) {
-      const page = await bb.sdk.threads.list({ archived: false, offset, limit: 100 });
+      // Hidden conversations are not sidebar rows, but native archive cascades
+      // into them, so the safety check below needs them (issue: pinned hidden child).
+      const page = await bb.sdk.threads.list({ archived: false, includeHidden: true, offset, limit: 100 });
       for (const thread of page) {
         if (thread.archivedAt !== null || thread.deletedAt !== null) continue;
         all.push(thread);
