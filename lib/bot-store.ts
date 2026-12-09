@@ -159,6 +159,8 @@ export function createBotStore(bb: BbPluginApi) {
     bindProjectDefault(threadId: string, projectId: string, createdAt: number): string | null {
       return db.transaction(() => {
         if (owner(threadId)) return owner(threadId);
+        // Automatic project routing never overrides an explicit "No bot".
+        if (detached(threadId)) return null;
         const project = projectOwner(projectId);
         // Treat the claim's entire millisecond conservatively: a pre-existing
         // pending thread can share its timestamp with the ownership change.

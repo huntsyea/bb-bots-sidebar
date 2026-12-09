@@ -94,6 +94,9 @@ export default async function plugin(bb: BbPluginApi) {
   async function routeNewThread(thread: RoutingThread, atCreation: boolean, handoffFrom: string | null = null) {
     const existing = store.owner(thread.id);
     if (existing) return existing;
+    // An explicit "No bot" wins over inheritance, handoffs and project-default
+    // routing, including on the first message after the user chose it.
+    if (store.detached(thread.id)) return null;
     // Our creation request carries a durable explicit choice. A fire-and-forget
     // creation event must not let the project default claim it before dispatch.
     if (atCreation && thread.originPluginId === bb.pluginId) return null;

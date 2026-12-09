@@ -66,6 +66,19 @@ it("nearest bot ancestry overrides the default even when the intermediate parent
   expect(host.store.projectOwner("project")?.botId).toBe(owner.id);
 });
 
+it("an explicit No bot on a pending conversation survives its first message", async () => {
+  const host = await setup(); const bot = await host.create("Atlas"); await role(host, bot.id, "own");
+  const thread = fresh(host, "no-bot");
+  await host.harness.behavior.callRpc("conversation_assign", { botId: bot.id, threadId: thread.id });
+  await host.harness.behavior.callRpc("conversation_set_bot", { threadId: thread.id, botId: null });
+  expect(host.store.owner(thread.id)).toBeNull();
+  expect(host.store.detached(thread.id)).toBe(true);
+  // The first message must not hand the conversation back to the project's owner.
+  await dispatch(host, thread);
+  expect(host.store.owner(thread.id)).toBeNull();
+  expect(host.store.detached(thread.id)).toBe(true);
+});
+
 it("a fork's bot context also beats the project default", async () => {
   const host = await setup(); const owner = await host.create("Atlas"); const member = await host.create("Nova");
   await role(host, owner.id, "own");
