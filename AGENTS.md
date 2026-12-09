@@ -233,8 +233,10 @@ or reintroduce hover toolbars when making unrelated changes.
   bot as a "No bot"/bot select, registered regardless of which thread list is active. This explicit user choice is the
   one place a conversation may move between bots (`conversation_set_bot`): its subtree
   in the old bot moves with it, the target joins a work project as Member, and main
-  pointers stay. "No bot" writes `thread_detached`, which stops parent/fork inheritance on
-  server and client until any explicit assignment clears it. Routing never steals.
+  pointers stay. "No bot" writes `thread_detached`, which stops parent/fork inheritance
+  everywhere — server routing, the client tree, `listBotConversations` (so moving a parent
+  never carries it), the CLI's activity walk, scheduled completion, and the store's
+  project-default binder — until an explicit assignment clears it. Routing never steals.
 - Bot prompt preview: an Info tab section (`experimental_threadInfoSection`, group "0_bot",
   directly below the details rows) shows the bot's system-prompt additions via
   `thread_bot_prompt`, built by the same `botAgentConfiguration` as `bb.agents.configure`.
@@ -243,7 +245,10 @@ or reintroduce hover toolbars when making unrelated changes.
   (`Continue from @thread:<id>`) or the handoff plugin's `handoff-<id>-<ts>.md`
   attachment joins the continued thread's bot (at creation via `titleFallback`, or at
   first dispatch while `pending`), placed just before the continued root in
-  `threadOrder` so a handoff of the main becomes main. Never reassign on later mentions,
+  `threadOrder` so a handoff of the main becomes main. For a bot with no manual order,
+  the placement pins the conversations that already precede the continued one in the
+  effective newest-first order, so a handoff of an older conversation never sorts to
+  the top and becomes main. Never reassign on later mentions,
   for non-pending threads, or from unassigned chats (project default applies instead).
 - Workflows: live BB workflow runs appear as virtual child rows of the conversation that
   started them (after real children; not threads, no complete/archive). The source is
@@ -263,8 +268,10 @@ or reintroduce hover toolbars when making unrelated changes.
   defaults. Auto-complete (default on, 72 h / 3 days idle) and auto-archive (default off, N days
   after completion; 0 = immediately) are native plugin settings, run every 15 minutes, and
   never touch the main, pinned, or busy conversations. A parent auto-completes only after
-  its whole subtree qualifies; auto-archive only archives top-most fully completed subtrees
-  because native archive cascades.
+  its whole subtree qualifies. Auto-archive only archives top-most fully completed subtrees,
+  and only after checking the whole native subtree — hidden rows and children owned by
+  another bot included — because native archive cascades: any pinned, working, or
+  waiting-for-input descendant keeps the whole subtree in place.
 - Completed conversation status is a green dot when unviewed, then a smaller gray
   dot after viewing—not a checkmark. Preserve working/waiting/error indicators.
 - Unassigned Chats may be assigned through the dialog or dragged onto a bot row.

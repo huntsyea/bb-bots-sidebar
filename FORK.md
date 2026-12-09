@@ -47,9 +47,20 @@ migrations; no existing bot row, `bot_state` row or project owner row is
 rewritten, and nothing is migrated. `bb bots message` now defaults to the first
 ordered root that is not completed, the same conversation the sidebar opens.
 
-Validation: `npm run typecheck`, `npm test` (611 tests in 60 files; 571 before the
-merge) and `bb plugin build .` pass in the isolated worktree. No plugin was
-reloaded or installed and no live data was touched.
+Codex review fixes after the merge (each with a regression test that failed first):
+
+| Issue | Fix |
+|---|---|
+| Auto-archive only saw one bot's conversations, so a pinned/working/waiting child owned by another bot was archived by cascade. | The evaluator reads hidden rows too and skips a candidate while any descendant of the complete native subtree is pinned, busy, or waiting for input. |
+| `listBotConversations` (BBP-57) ignored `thread_detached`, so moving a parent carried a "No bot" child to the new bot and cleared its marker. | The in-memory resolver takes the detachment lookup and stops its walk at a detached conversation; `bb bots list`'s activity walk stops there too. |
+| `ownersByThread` ignored detachment, so the schedule completed a "No bot" conversation. | The completion walk stops at a detached conversation, so it and anything inheriting through it belong to no bot. |
+| `routeNewThread` fell through to project-default routing, so a pending "No bot" conversation was rebound on its first message. | Routing returns early for a detached conversation, and the store's project-default binder refuses to bind or clear one. |
+| Handoff placement worked only when the source was already in `threadOrder`, so a handoff of an older unordered conversation became main. | `adoptInherited` takes the branch's effective order, pins what precedes an unordered source, and inserts the handoff in that slot. |
+
+Validation: `npm run typecheck`, `npm test` (619 tests in 60 files: 571 before the
+merge, 611 after it, 8 regression tests for the review) and `bb plugin build .`
+pass in the isolated worktree. No plugin was reloaded or installed and no live
+data was touched.
 
 ## Current requirements — 2026-12-06
 
