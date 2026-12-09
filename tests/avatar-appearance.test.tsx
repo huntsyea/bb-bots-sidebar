@@ -1,19 +1,20 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { loadPluginApp } from "@get-bb/plugin-sdk/testing/app";
 import { renderSlot } from "./sidebar-host";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AvatarAppearance } from "../components/avatar-appearance";
-import { BotIcon, Eyes } from "../components/bot-icon";
+import { BotIcon } from "../components/bot-icon";
 import {
-  AVATAR_COLORS,
-  AVATAR_EXPRESSIONS,
-  AVATAR_MOTIONS,
-  AVATAR_SHAPES,
-  shapePath,
+  AVATAR_SOLID_IDS,
+  AVATAR_SOLIDS,
+  GRADIENT_PRESETS,
+  resolveDither,
   type BotAvatar,
 } from "../lib/appearance";
+import { ditherSolid } from "../lib/dither";
 import { bot, personalProjectId } from "./fixtures";
 
 const app = await loadPluginApp(() => import("../app"));
@@ -30,64 +31,90 @@ function mountPanel(avatar = base, onChange = vi.fn()) {
   return { ...render(<TooltipProvider><AvatarAppearance avatar={avatar} onChange={onChange} /></TooltipProvider>), onChange };
 }
 
-it("renders every shape and expression as SVG", () => {
-  for (const shape of AVATAR_SHAPES) {
-    const { container, unmount } = render(<BotIcon avatar={{ ...base, shape: shape.id }} size={40} label={shape.label} />);
+it("renders every solid as an ordered-dithered SVG", () => {
+  const { from, to } = resolveDither(base);
+  for (const solid of AVATAR_SOLIDS) {
+    const { container, unmount } = render(<BotIcon avatar={{ ...base, solid: solid.id }} size={40} label={solid.label} />);
     const svg = container.querySelector("svg.bot-avatar")!;
-    expect(svg.getAttribute("data-shape")).toBe(shape.id);
-    expect(svg.querySelector("path")?.getAttribute("d")).toBe(shapePath(shape.id));
-    expect(svg.querySelector(".bot-eyes")).toBeTruthy();
-    unmount();
-  }
-  for (const expression of AVATAR_EXPRESSIONS) {
-    const { container, unmount } = render(<BotIcon avatar={{ ...base, expression: expression.id }} size={40} label={expression.label} selected />);
-    const svg = container.querySelector("svg.bot-avatar")!;
-    expect(svg.getAttribute("data-expression")).toBe(expression.id);
-    expect(svg.querySelector(".bot-eyes")).toBeTruthy();
+    expect(svg.getAttribute("viewBox")).toBe("0 0 20 20");
+    expect(svg.getAttribute("shape-rendering")).toBe("crispEdges");
+    expect(svg.getAttribute("data-solid")).toBe(solid.id);
+    expect(Array.from(svg.querySelectorAll("path")).map((path) => path.getAttribute("fill"))).toEqual([from, to]);
+    const frame = ditherSolid(solid.id, 20);
+    expect(Array.from(svg.querySelectorAll("path")).map((path) => path.getAttribute("d"))).toEqual([frame.shade, frame.light]);
     unmount();
   }
 });
 
-it("keeps the original four expression drawings", () => {
-  const { container: happy } = render(<svg><Eyes expression="happy" /></svg>);
-  expect(happy.querySelectorAll("path")).toHaveLength(2);
-  expect(happy.querySelector("path")?.getAttribute("d")).toBe("M25 46Q35 35 45 46");
-  const { container: focused } = render(<svg><Eyes expression="focused" /></svg>);
-  expect(focused.querySelector("path")?.getAttribute("d")).toBe("M24 35L45 39L44 48L25 46Z");
-  const { container: sleepy } = render(<svg><Eyes expression="sleepy" /></svg>);
-  expect(sleepy.querySelector("path")?.getAttribute("d")).toBe("M27 45H44");
-  const { container: curious } = render(<svg><Eyes expression="curious" /></svg>);
-  expect(curious.querySelectorAll("rect")).toHaveLength(2);
+it("shows a thin foreground ring for the selected bot and a single frame when idle", () => {
+  const { container } = render(<BotIcon avatar={{ ...base, solid: "torus" }} size={30} label="Bot" selected />);
+  const svg = container.querySelector("svg.bot-avatar")!;
+  expect(svg.getAttribute("viewBox")).toBe("0 0 15 15");
+  expect(svg.querySelector(".bot-selected-ring")).not.toBeNull();
+  expect(svg.querySelectorAll(".bot-dither-frame")).toHaveLength(0);
+  expect(svg.querySelectorAll("path").length).toBe(2);
 });
 
-it("offers compact category choosers instead of a 16-row expression list", () => {
-  const { getByRole, queryByRole, getByLabelText } = mountPanel({ ...base, motion: "playful" });
+it("stacks four dithered shimmer frames while working", () => {
+  const { container } = render(<BotIcon avatar={{ ...base, solid: "cube" }} size={48} label="Bot" working />);
+  const frames = Array.from(container.querySelectorAll(".bot-dither-frame"));
+  expect(frames.map((frame) => frame.getAttribute("data-frame"))).toEqual(["0", "1", "2", "3"]);
+  expect(frames[0]?.querySelector("path")?.getAttribute("d")).toBe(ditherSolid("cube", 24, 0).shade);
+  expect(frames[3]?.querySelector("path")?.getAttribute("d")).toBe(ditherSolid("cube", 24, 3).shade);
+});
+
+it("offers only Shape and Gradient categories, with custom colour pickers", () => {
+  const { getByRole, queryByRole, getByLabelText } = mountPanel();
   expect(getByRole("group", { name: "Appearance category" })).toBeTruthy();
   expect(getByRole("button", { name: "Randomize appearance" })).toBeTruthy();
-  const expressions = getByRole("group", { name: "Expression" });
-  expect(expressions.querySelectorAll("button")).toHaveLength(16);
-  for (const svg of Array.from(expressions.querySelectorAll("svg"))) expect(svg.getAttribute("data-motion")).toBe("still");
-  expect(queryByRole("group", { name: "Shape" })).toBeNull();
-  fireEvent.click(getByRole("button", { name: "Shape" }));
   const shapes = getByRole("group", { name: "Shape" });
-  expect(shapes.querySelectorAll("button")).toHaveLength(8);
-  for (const svg of Array.from(shapes.querySelectorAll("svg"))) expect(svg.getAttribute("data-motion")).toBe("still");
-  fireEvent.click(getByRole("button", { name: "Color" }));
-  for (const color of AVATAR_COLORS) expect(getByRole("button", { name: color })).toBeTruthy();
-  expect(getByLabelText("Custom color")).toBeTruthy();
-  fireEvent.click(getByRole("button", { name: "Motion" }));
-  for (const motion of AVATAR_MOTIONS) expect(getByRole("button", { name: motion.label })).toBeTruthy();
+  expect(shapes.querySelectorAll("button")).toHaveLength(6);
+  expect(queryByRole("group", { name: "Gradient presets" })).toBeNull();
+  expect(queryByRole("button", { name: "Expression" })).toBeNull();
+  expect(queryByRole("button", { name: "Motion" })).toBeNull();
+  fireEvent.click(getByRole("button", { name: "Gradient" }));
+  const presets = getByRole("group", { name: "Gradient presets" });
+  expect(presets.querySelectorAll("button")).toHaveLength(GRADIENT_PRESETS.length);
+  for (const preset of GRADIENT_PRESETS) expect(getByRole("button", { name: preset.label })).toBeTruthy();
+  expect(getByLabelText("Shadow color")).toBeTruthy();
+  expect(getByLabelText("Highlight color")).toBeTruthy();
 });
 
-it("randomizes a full appearance without touching category chrome", () => {
+function ControlledPanel({ initial }: { initial: BotAvatar }) {
+  const [avatar, setAvatar] = useState(initial);
+  return <TooltipProvider><AvatarAppearance avatar={avatar} onChange={setAvatar} /></TooltipProvider>;
+}
+
+it("writes the chosen solid and gradient, keeping the legacy colour in sync", () => {
+  const { getByRole, getByLabelText } = render(<ControlledPanel initial={base} />);
+  const pressed = (name: string) => getByRole("button", { name }).getAttribute("aria-pressed");
+  expect(pressed("Sphere")).toBe("true");
+  fireEvent.click(getByRole("button", { name: "Octahedron" }));
+  expect(pressed("Octahedron")).toBe("true");
+  expect(pressed("Sphere")).toBe("false");
+  fireEvent.click(getByRole("button", { name: "Gradient" }));
+  fireEvent.click(getByRole("button", { name: "Coral" }));
+  const preset = GRADIENT_PRESETS.find((entry) => entry.label === "Coral")!;
+  expect(pressed("Coral")).toBe("true");
+  expect((getByLabelText("Shadow color") as HTMLInputElement).value).toBe(preset.from);
+  expect((getByLabelText("Highlight color") as HTMLInputElement).value).toBe(preset.to);
+  fireEvent.change(getByLabelText("Shadow color"), { target: { value: "#221133" } });
+  expect(pressed("Coral")).toBe("false");
+  expect((getByLabelText("Shadow color") as HTMLInputElement).value).toBe("#221133");
+  expect((getByLabelText("Highlight color") as HTMLInputElement).value).toBe(preset.to);
+  fireEvent.change(getByLabelText("Highlight color"), { target: { value: "#ffccdd" } });
+  expect((getByLabelText("Highlight color") as HTMLInputElement).value).toBe("#ffccdd");
+});
+
+it("randomizes solid, gradient, and legacy fields together", () => {
   const { getByRole, onChange } = mountPanel();
   fireEvent.click(getByRole("button", { name: "Randomize appearance" }));
   expect(onChange).toHaveBeenCalledTimes(1);
   const next = onChange.mock.calls[0]![0] as BotAvatar;
-  expect(AVATAR_COLORS).toContain(next.color);
-  expect(AVATAR_SHAPES.map((shape) => shape.id)).toContain(next.shape);
-  expect(AVATAR_EXPRESSIONS.map((expression) => expression.id)).toContain(next.expression);
-  expect(AVATAR_MOTIONS.map((motion) => motion.id)).toContain(next.motion);
+  expect(AVATAR_SOLID_IDS).toContain(next.solid);
+  expect(GRADIENT_PRESETS.map((preset) => preset.label))
+    .toContain(GRADIENT_PRESETS.find((preset) => preset.from === next.gradient?.from)?.label);
+  expect(next.color).toBe(next.gradient?.to);
 });
 
 const pageOptions = () => ({
@@ -109,38 +136,38 @@ async function mountPage(subPath: string) {
 
 it("does not reroll an existing bot when opening its page or customizing", async () => {
   const { form, preview } = await mountPage(bot.id);
+  const stored = resolveDither(bot.avatar);
   expect(preview().getAttribute("data-color")).toBe(bot.avatar.color);
   expect(preview().getAttribute("data-shape")).toBe(bot.avatar.shape);
-  expect(preview().getAttribute("data-expression")).toBe(bot.avatar.expression);
-  expect(preview().getAttribute("data-motion")).toBe(bot.avatar.motion);
+  expect(preview().getAttribute("data-solid")).toBe(stored.solid);
+  expect(preview().getAttribute("data-gradient-from")).toBe(stored.from);
+  expect(preview().getAttribute("data-gradient-to")).toBe(stored.to);
   fireEvent.click(within(form).getByRole("button", { name: "Customize appearance" }));
-  expect(preview().getAttribute("data-expression")).toBe("curious");
-  fireEvent.click(within(within(form).getByRole("group", { name: "Bot appearance" })).getByRole("button", { name: "Happy" }));
-  expect(preview().getAttribute("data-expression")).toBe("happy");
+  fireEvent.click(within(within(form).getByRole("group", { name: "Bot appearance" })).getByRole("button", { name: "Torus" }));
+  expect(preview().getAttribute("data-solid")).toBe("torus");
   fireEvent.click(within(form).getByRole("button", { name: "Customize appearance" }));
   expect(within(form).queryByRole("group", { name: "Bot appearance" })).toBeNull();
-  expect(preview().getAttribute("data-expression")).toBe("happy");
-  expect(preview().getAttribute("data-shape")).toBe(bot.avatar.shape);
+  expect(preview().getAttribute("data-solid")).toBe("torus");
+  expect(preview().getAttribute("data-gradient-from")).toBe(stored.from);
 });
 
 it("rolls a new bot's appearance once and keeps it while the draft is edited", async () => {
   const { form, preview } = await mountPage("new");
   const first = {
-    shape: preview().getAttribute("data-shape"),
-    expression: preview().getAttribute("data-expression"),
-    motion: preview().getAttribute("data-motion"),
+    solid: preview().getAttribute("data-solid"),
+    from: preview().getAttribute("data-gradient-from"),
+    to: preview().getAttribute("data-gradient-to"),
     fill: preview().getAttribute("data-color"),
   };
-  expect(AVATAR_SHAPES.map((shape) => shape.id)).toContain(first.shape);
-  expect(AVATAR_EXPRESSIONS.map((expression) => expression.id)).toContain(first.expression);
-  expect(AVATAR_MOTIONS.map((motion) => motion.id)).toContain(first.motion);
-  expect(AVATAR_COLORS).toContain(first.fill);
-  expect(preview().querySelector("path[mask]")?.getAttribute("fill")).toBe(first.fill);
+  expect(AVATAR_SOLID_IDS).toContain(first.solid);
+  expect(GRADIENT_PRESETS.some((preset) => preset.from === first.from && preset.to === first.to)).toBe(true);
+  expect(first.fill).toBe(first.to);
+  expect(Array.from(preview().querySelectorAll("path")).map((path) => path.getAttribute("fill"))).toEqual([first.from, first.to]);
   fireEvent.change(within(form).getByRole("textbox", { name: "Bot name" }), { target: { value: "Scout" } });
   fireEvent.change(within(form).getByRole("textbox", { name: "SOUL.md" }), { target: { value: "Curious." } });
-  expect(preview().getAttribute("data-shape")).toBe(first.shape);
-  expect(preview().getAttribute("data-expression")).toBe(first.expression);
-  expect(preview().getAttribute("data-motion")).toBe(first.motion);
+  expect(preview().getAttribute("data-solid")).toBe(first.solid);
+  expect(preview().getAttribute("data-gradient-from")).toBe(first.from);
+  expect(preview().getAttribute("data-gradient-to")).toBe(first.to);
   expect(preview().getAttribute("data-color")).toBe(first.fill);
 });
 
@@ -150,11 +177,19 @@ it("offers one dice beside Customize and saves its result only on explicit Save"
   expect(dice.parentElement?.querySelector('[aria-label="Customize appearance"]')).toBeTruthy();
   const random = vi.spyOn(Math, "random").mockReturnValue(0);
   try { fireEvent.click(dice); } finally { random.mockRestore(); }
-  const avatar = { color: preview().getAttribute("data-color"), shape: preview().getAttribute("data-shape"), expression: preview().getAttribute("data-expression"), motion: preview().getAttribute("data-motion") };
-  expect(avatar).not.toEqual(bot.avatar);
+  const avatar = {
+    color: preview().getAttribute("data-color"),
+    shape: preview().getAttribute("data-shape"),
+    solid: preview().getAttribute("data-solid"),
+    gradient: { from: preview().getAttribute("data-gradient-from"), to: preview().getAttribute("data-gradient-to") },
+  };
+  expect(avatar.solid).toBe("sphere");
+  expect(avatar.gradient.from).toBe(GRADIENT_PRESETS[0]!.from);
+  expect(avatar.gradient.to).toBe(GRADIENT_PRESETS[0]!.to);
+  expect(avatar.color).toBe(GRADIENT_PRESETS[0]!.to);
   expect(slot.inspection.rpcCalls.some(call => call.method === "bot_update")).toBe(false);
   fireEvent.click(within(form).getByRole("button", { name: "Customize appearance" }));
   expect(within(within(form).getByRole("group", { name: "Bot appearance" })).queryByRole("button", { name: "Randomize appearance" })).toBeNull();
   fireEvent.click(slot.getByRole("button", { name: "Save bot" }));
-  await waitFor(() => expect(slot.inspection.rpcCalls).toContainEqual({ method: "bot_update", input: expect.objectContaining({ avatar }) }));
+  await waitFor(() => expect(slot.inspection.rpcCalls).toContainEqual({ method: "bot_update", input: expect.objectContaining({ avatar: expect.objectContaining(avatar) }) }));
 });

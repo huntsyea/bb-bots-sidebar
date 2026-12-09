@@ -1,6 +1,6 @@
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { AVATAR_EXPRESSION_IDS, AVATAR_MOTION_IDS, AVATAR_SHAPE_IDS } from "./lib/appearance";
+import { AVATAR_EXPRESSION_IDS, AVATAR_MOTION_IDS, AVATAR_SHAPE_IDS, AVATAR_SOLID_IDS } from "./lib/appearance";
 import { newThreadRequestSchema } from "./lib/new-thread-request";
 import { launchPresetSchema } from "./lib/launch-preset";
 
@@ -9,11 +9,16 @@ import { SIDEBAR_MODES } from "./lib/sidebar-mode";
 import type { BotChangeSummary } from "./lib/bot-change-approval";
 
 const id = z.string().min(1);
+const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+// Legacy silhouette fields stay required and are still written; stored bots
+// derive the dithered solid at render time instead of being migrated.
 export const avatarSchema = z.object({
-  color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  color: hex,
   shape: z.enum(AVATAR_SHAPE_IDS),
   expression: z.enum(AVATAR_EXPRESSION_IDS),
   motion: z.enum(AVATAR_MOTION_IDS),
+  solid: z.enum(AVATAR_SOLID_IDS).optional(),
+  gradient: z.object({ from: hex, to: hex }).strict().optional(),
 }).strict();
 export type BotAvatar = z.infer<typeof avatarSchema>;
 export const stateFileSchema = z.enum(["SOUL.md", "MEMORY.md", "settings.json"]);
