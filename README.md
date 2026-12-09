@@ -206,14 +206,16 @@ in bot state.
 - Create/Edit stays compact: small avatar with a dice button, name/role, Bot /
   Context / Projects tabs, one file editor, and an always-visible footer.
   New bots get a random appearance once per draft; existing bots stay unchanged.
-  Appearance offers **8 shapes, 16 expressions, 3 idle motions, and 14 coloured
-  presets**, with no black/white/neutral presets. **Randomize appearance** rerolls
-  explicitly. Existing/custom hex colours remain supported.
-- Sidebar faces occasionally show a brief idle expression (3–5 seconds, spaced
-  5–12 minutes apart). After 30 minutes without activity they look bored; after
-  two hours, sleepy. Work, pending input, and unread errors restore the chosen face.
-  These are display-only changes: saved appearance and editor previews stay intact.
-  Random bursts pause in hidden windows and are disabled by Still/reduced motion.
+  Appearance offers **six ordered-dithered 3D solids** (sphere, torus, capsule,
+  cube, cone, octahedron) and **ten chromatic shadow→highlight gradients**, plus
+  custom Shadow and Highlight pickers. **Randomize appearance** rerolls explicitly.
+  Existing/custom hex colours and legacy shapes remain supported; older bots are
+  never rewritten.
+- Dithered avatars shimmer through four light frames while a bot works. When a
+  conversation finishes, its avatar pulses once with a green or red glow and then
+  keeps a solid green or red dot until the conversation is read. Loading a page
+  with unread notifications does not pulse. Reduced motion stops both animations
+  and keeps the dots.
   Machine is an execution default, never the state storage location.
 - All **New conversation** actions open the same native composer popup immediately,
   without a separate project-selection step. **+** / **New conversation…** use

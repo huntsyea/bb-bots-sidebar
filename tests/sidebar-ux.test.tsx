@@ -98,10 +98,10 @@ it("shows every part of the bot on one page with the save bar outside the form",
   fireEvent.change(within(form).getByRole("textbox", { name: "SOUL.md" }), { target: { value: "Soul draft" } });
   expect(form.contains(slot.getByRole("button", { name: "Save bot" }))).toBe(false);
   fireEvent.click(within(form).getByRole("button", { name: "Customize appearance" }));
-  fireEvent.click(within(form).getByRole("button", { name: "Happy" }));
+  fireEvent.click(within(form).getByRole("button", { name: "Torus" }));
   expect((within(form).getByRole("textbox", { name: "SOUL.md" }) as HTMLTextAreaElement).value).toBe("Soul draft");
   fireEvent.click(slot.getByRole("button", { name: "Save bot" }));
-  await waitFor(() => expect(slot.inspection.rpcCalls).toContainEqual({ method: "bot_update", input: expect.objectContaining({ soul: "Soul draft", avatar: expect.objectContaining({ expression: "happy" }) }) }));
+  await waitFor(() => expect(slot.inspection.rpcCalls).toContainEqual({ method: "bot_update", input: expect.objectContaining({ soul: "Soul draft", avatar: expect.objectContaining({ solid: "torus" }) }) }));
 });
 
 it.each(["reorder", "section"])("restores drag-to-%s without arrow controls", async (kind) => {

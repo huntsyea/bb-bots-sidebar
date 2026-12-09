@@ -149,18 +149,34 @@ or reintroduce hover toolbars when making unrelated changes.
   elsewhere is rebased field by field with conflicts shown, never silently lost.
   Save all changed fields atomically with the original revision and per-file hashes;
   invalid JSON/conflicts keep every draft and never partially save identity/state.
-- New bot drafts randomize color, shape, expression, and idle motion ONCE. Existing
+- Avatars are ordered-dithered (4×4 Bayer) two-tone 3D solids: sphere, torus,
+  capsule, cube, cone, or octahedron. `lib/dither.ts` is a pure renderer that emits
+  SVG unit-square paths; never add canvas or DOM rendering (jsdom has no canvas).
+  `BotIcon` uses `clamp(round(size/2), 10, 32)` cells so cells are whole pixels.
+  Selected bots add a thin `--foreground` ring. Faces, eyes, expressions, and idle
+  motion are never drawn again.
+- Every bot has a chromatic shadow→highlight gradient: ten named presets plus
+  custom Shadow and Highlight pickers in Edit bot. `solid` and `gradient` are
+  OPTIONAL in `avatarSchema`; the legacy `color/shape/expression/motion` fields
+  stay required and are still written (`color` follows the highlight). Stored bots
+  derive both through `resolveDither()` at render time: never migrate or rewrite
+  stored metadata. Solid mapping is sphere for round/blob/droplet, cube for
+  squircle, capsule, cone for triangle, octahedron for hexagon, and torus for
+  cloud. Legacy shapes and colours remain compatibility data; keep the Bloub MIT
+  attribution in THIRD_PARTY_NOTICES.md.
+- New bot drafts randomize solid, gradient, and the legacy fields ONCE. Existing
   bots and rerenders never reroll. Offer Randomize appearance explicitly. Presets
-  and random defaults are chromatic; no black/white/cream/gray (including migration
-  fallbacks). Preserve legacy/custom hex colors. Keep the expanded Bloub-derived
-  choices compact, retain original renderings, and retain MIT attribution.
-- Sidebar expressions are a temporary presentation layer, never saved avatar/state
-  edits. Brief idle looks last 3–5 seconds, spaced 5–12 minutes apart per bot;
-  after 30 minutes idle use unimpressed, after two hours sleepy. Work anywhere in
-  the bot, pending input, or unread errors restores the saved face immediately.
-  Editor/picker previews always show the saved/draft expression. Pause timers when
-  the page is hidden; dispose on unmount. Still/reduced-motion suppress random
-  bursts but retain static long-idle poses. Do not poll or call any write RPC.
+  and random defaults stay chromatic; no black/white/cream/gray (including
+  migration fallbacks).
+- Working bots shimmer through four dithered light frames with a CSS steps
+  animation. Reduced motion shows frame 0 only with no animation.
+- When a conversation finishes, the avatar pulses once (~1.4s scale plus a green
+  or red glow) on a false→true unread transition, then keeps a solid green dot
+  (done) or red dot (error) until the conversation is read. Mounting with
+  notifications already unread never pulses. `hooks/use-notification-pulse.ts`
+  owns the transition; the avatar wrapper sets `data-pulse` plus a key and clears
+  it on animationend. Waiting takes precedence over working. Dots stay visible
+  under reduced motion; animations stop.
 - All three New conversation actions open the SAME native composer popup directly.
   Never restore a separate project pre-select/Continue screen. Use ownership-aware
   defaults for the generic new-chat action, the selected host's checkout for
