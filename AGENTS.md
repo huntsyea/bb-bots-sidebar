@@ -74,7 +74,8 @@ or reintroduce hover toolbars when making unrelated changes.
 - Clicking a bot opens its first ordered top-level conversation, which unfolds the
   bot like any navigation into it. No special main UI: legacy main pointers remain
   compatibility data.
-  A separate end chevron toggles the whole list and counts all top-level roots.
+  A separate end chevron toggles the whole list and counts the top-level conversations
+  it lists (completed ones stay behind the "N completed" toggle).
   Double-clicking the bot name/avatar also toggles the list; the first click
   retains normal navigation, without repeating it on the second click.
   Bots start collapsed. Viewing one of a bot's conversations, or the bot starting live
