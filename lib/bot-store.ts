@@ -151,15 +151,22 @@ export function createBotStore(bb: BbPluginApi) {
         const bot = get(botId); if (!bot) throw new Error("Bot no longer exists");
         const joined = projectId !== null && !bot.linkedProjectIds.includes(projectId);
         const order = (bot.threadOrder ?? []).filter(id => id !== threadId);
-        const beforeIndex = placeBefore ? order.indexOf(placeBefore) : -1;
-        // Everything that precedes an unordered source stays where it is; pinning it
-        // is what gives the new conversation the same slot the source has today.
-        const effectiveBefore = beforeIndex < 0 && placeBefore && branchOrder ? branchOrder.indexOf(placeBefore) : -1;
-        const nextOrder = placeFirst ? [threadId, ...order]
-          : appendAfter ? [...new Set([...order, ...appendAfter]), threadId]
-          : beforeIndex >= 0 ? [...order.slice(0, beforeIndex), threadId, ...order.slice(beforeIndex)]
-          : effectiveBefore >= 0 ? [...branchOrder!.slice(0, effectiveBefore).filter(id => id !== threadId), threadId]
-          : null;
+        let nextOrder: string[] | null = null;
+        if (placeFirst) nextOrder = [threadId, ...order];
+        else if (appendAfter) nextOrder = [...new Set([...order, ...appendAfter]), threadId];
+        else if (placeBefore) {
+          const beforeIndex = order.indexOf(placeBefore);
+          if (beforeIndex >= 0) nextOrder = [...order.slice(0, beforeIndex), threadId, ...order.slice(beforeIndex)];
+          else if (branchOrder?.includes(placeBefore)) {
+            // The source has no manual entry yet: take its slot in the effective order
+            // by pinning the conversations that precede it there, inserted right after
+            // the last of them that is already ordered. Every existing entry — ids of
+            // other branches included — keeps its relative position.
+            const preceding = branchOrder.slice(0, branchOrder.indexOf(placeBefore)).filter(id => id !== threadId);
+            const after = preceding.reduce((index, id) => { const found = order.indexOf(id); return found > index ? found : index; }, -1);
+            nextOrder = [...order.slice(0, after + 1), ...preceding.filter(id => !order.includes(id)), threadId, ...order.slice(after + 1)];
+          }
+        }
         if (joined || nextOrder) saveWithProjects({ ...bot,
           linkedProjectIds: joined ? [...bot.linkedProjectIds, projectId!] : bot.linkedProjectIds,
           ...(nextOrder ? { threadOrder: nextOrder } : {}),

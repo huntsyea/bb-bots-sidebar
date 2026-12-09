@@ -67,6 +67,29 @@ describe("handoffs of bot conversations", () => {
     expect(order).toEqual([ids[2], ids[1], "handoff", ids[0]]);
   });
 
+  it("keeps every existing order entry when it places a handoff before an unordered source", async () => {
+    const host = await backend(); instances.push(host);
+    const bot = await host.create();
+    const created = async (createdAt: number) => {
+      const { threadId } = await host.harness.behavior.callRpc("conversation_create", { botId: bot.id, request: request(PERSONAL_ID) }) as { threadId: string };
+      host.threads.set(threadId, { ...host.threads.get(threadId)!, createdAt, updatedAt: createdAt });
+      return threadId;
+    };
+    const main = await created(1000);
+    const source = await created(2000);
+    // Reordering the children earlier stored the whole row list; the source root
+    // itself never got a manual entry.
+    host.threads.set("olderChild", makeThreadResponse({ id: "olderChild", projectId: PERSONAL_ID, parentThreadId: source, createdAt: 3000 }));
+    host.threads.set("newerChild", makeThreadResponse({ id: "newerChild", projectId: PERSONAL_ID, parentThreadId: source, createdAt: 4000 }));
+    host.store.mutate(bot.id, (current) => ({ ...current, threadOrder: [main, "olderChild", "newerChild"] }));
+    const handoff = makeThreadResponse({ id: "handoff", projectId: PERSONAL_ID, status: "pending", createdAt: Date.now(), titleFallback: `Continue from @thread:${source}` });
+    host.threads.set(handoff.id, handoff);
+    await host.harness.inspection.registrations.hooks["message.dispatch"]!(makeMessageDispatchHookContext({ thread: handoff, input: { blocks: [{ type: "text", text: `Continue from @thread:${source}` }] as never, text: "" } }));
+    expect(host.store.owner("handoff")).toBe(bot.id);
+    // The handoff takes the source's slot; every earlier entry, children included, stays.
+    expect(host.store.require(bot.id).threadOrder).toEqual([main, "handoff", "olderChild", "newerChild"]);
+  });
+
   it("adopts at creation from the fallback title and handles the handoff plugin's attachment", async () => {
     const { host, bot, ids, order, dispatch } = await setup();
     const created = makeThreadResponse({ id: "native", projectId: PERSONAL_ID, titleFallback: `Continue from @thread:${ids[0]}` });
