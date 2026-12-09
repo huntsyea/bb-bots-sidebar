@@ -27,8 +27,16 @@ export function toCompletionThread(thread: SdkThread): CompletionThread {
   };
 }
 
-/** Explicit bindings, else the nearest bound ancestor: the sidebar's ownership rule. */
-export function ownersByThread(threads: readonly { id: string; parentThreadId: string | null }[], owner: (threadId: string) => string | null) {
+/**
+ * Explicit bindings, else the nearest bound ancestor: the sidebar's ownership
+ * rule. An explicit "No bot" stops the walk, so a detached conversation and its
+ * inherited descendants belong to no bot and never complete on a schedule.
+ */
+export function ownersByThread(
+  threads: readonly { id: string; parentThreadId: string | null }[],
+  owner: (threadId: string) => string | null,
+  detached: (threadId: string) => boolean = () => false,
+) {
   const byId = new Map(threads.map((thread) => [thread.id, thread]));
   const owners = new Map<string, string>();
   for (const thread of threads) {
@@ -38,6 +46,7 @@ export function ownersByThread(threads: readonly { id: string; parentThreadId: s
       seen.add(id);
       const bound = owner(id);
       if (bound) { owners.set(thread.id, bound); break; }
+      if (detached(id)) break;
       id = byId.get(id)?.parentThreadId ?? null;
     }
   }
@@ -95,7 +104,7 @@ export function createCompletion(bb: BbPluginApi, store: BotStore, publish: () =
   }
 
   function botThreads(threads: readonly SdkThread[]) {
-    const owners = ownersByThread(threads, store.owner);
+    const owners = ownersByThread(threads, store.owner, store.detached);
     const byBot = new Map<string, SdkThread[]>();
     for (const thread of threads) {
       const botId = owners.get(thread.id);

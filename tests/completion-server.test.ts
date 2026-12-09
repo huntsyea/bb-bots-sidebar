@@ -30,6 +30,15 @@ describe("automatic completion", () => {
     expect(await completions()).toEqual(ids.filter((id) => id !== main).sort());
   });
 
+  it("never completes or archives a conversation the user set to No bot", async () => {
+    const { host, ids, completions } = await setup();
+    const old = Date.now() - 4 * DAY;
+    host.threads.set("detached", makeThreadResponse({ id: "detached", projectId: PERSONAL_ID, parentThreadId: ids[0]!, createdAt: old, updatedAt: old, latestAttentionAt: old }));
+    await host.harness.behavior.callRpc("conversation_set_bot", { threadId: "detached", botId: null });
+    await host.harness.behavior.runSchedule("auto-complete");
+    expect(await completions()).not.toContain("detached");
+  });
+
   it("reopens a completed conversation when it becomes active", async () => {
     const { host, ids, completions } = await setup();
     await host.harness.behavior.callRpc("conversation_complete", { threadId: ids[0], completed: true });
