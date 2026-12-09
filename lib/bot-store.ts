@@ -137,7 +137,14 @@ export function createBotStore(bb: BbPluginApi) {
         return saveWithProjects(update(current), desiredOwners);
       }).immediate();
     },
-    adoptInherited(threadId: string, botId: string, projectId: string | null, placeFirst = false, appendAfter?: string[], placeBefore?: string) {
+    /**
+     * Adopt an inherited or deliberately assigned conversation. `placeBefore`
+     * names the conversation whose slot the new one takes. When that conversation
+     * is not manually ordered yet, pass `branchOrder` (the bot's conversations in
+     * effective order): the new one then takes the same slot in the default
+     * newest-first order instead of sorting to the top.
+     */
+    adoptInherited(threadId: string, botId: string, projectId: string | null, placeFirst = false, appendAfter?: string[], placeBefore?: string, branchOrder?: readonly string[]) {
       return db.transaction(() => {
         const existing = owner(threadId);
         if (existing) return { botId: existing, changed: false, joined: false };
@@ -145,11 +152,17 @@ export function createBotStore(bb: BbPluginApi) {
         const joined = projectId !== null && !bot.linkedProjectIds.includes(projectId);
         const order = (bot.threadOrder ?? []).filter(id => id !== threadId);
         const beforeIndex = placeBefore ? order.indexOf(placeBefore) : -1;
-        if (joined || placeFirst || appendAfter || beforeIndex >= 0) saveWithProjects({ ...bot,
+        // Everything that precedes an unordered source stays where it is; pinning it
+        // is what gives the new conversation the same slot the source has today.
+        const effectiveBefore = beforeIndex < 0 && placeBefore && branchOrder ? branchOrder.indexOf(placeBefore) : -1;
+        const nextOrder = placeFirst ? [threadId, ...order]
+          : appendAfter ? [...new Set([...order, ...appendAfter]), threadId]
+          : beforeIndex >= 0 ? [...order.slice(0, beforeIndex), threadId, ...order.slice(beforeIndex)]
+          : effectiveBefore >= 0 ? [...branchOrder!.slice(0, effectiveBefore).filter(id => id !== threadId), threadId]
+          : null;
+        if (joined || nextOrder) saveWithProjects({ ...bot,
           linkedProjectIds: joined ? [...bot.linkedProjectIds, projectId!] : bot.linkedProjectIds,
-          ...(placeFirst ? { threadOrder: [threadId, ...(bot.threadOrder ?? []).filter(id => id !== threadId)] } : {}),
-          ...(beforeIndex >= 0 ? { threadOrder: [...order.slice(0, beforeIndex), threadId, ...order.slice(beforeIndex)] } : {}),
-          ...(appendAfter ? { threadOrder: [...new Set([...(bot.threadOrder ?? []), ...appendAfter].filter(id => id !== threadId)), threadId] } : {}),
+          ...(nextOrder ? { threadOrder: nextOrder } : {}),
           updatedAt: nextTimestamp(bot.updatedAt),
         });
         bind(threadId, botId);

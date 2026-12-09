@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { makeMessageDispatchHookContext, makePluginAgentConfigurationContext, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 import { handoffSourceFromText, handoffSourceThreadId } from "../lib/handoff-source";
+import { listBotConversations } from "../lib/bot-conversations";
 import { backend, PERSONAL_ID, request } from "./backend-fixture";
 
 describe("handoff detection", () => {
@@ -41,6 +42,29 @@ describe("handoffs of bot conversations", () => {
     expect(order().slice(0, 2)).toEqual(["handoff", main]);
     const config = await host.harness.behavior.resolveAgentConfiguration(makePluginAgentConfigurationContext({ thread: { id: handoff.id }, project: { id: PERSONAL_ID } }));
     expect(config.instructions).toContain("You are Atlas.");
+  });
+
+  it("takes the source's slot in the default newest-first order when nothing is manually ordered", async () => {
+    const host = await backend(); instances.push(host);
+    const bot = await host.create();
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) ids.push(((await host.harness.behavior.callRpc("conversation_create", { botId: bot.id, request: request(PERSONAL_ID) })) as { threadId: string }).threadId);
+    // Unordered: newest-created first, so the newest conversation is the main one.
+    ids.forEach((id, index) => host.threads.set(id, { ...host.threads.get(id)!, createdAt: 1000 + index, updatedAt: 1000 + index }));
+    expect(host.store.require(bot.id).threadOrder).toBeUndefined();
+    const dispatch = (thread: ReturnType<typeof makeThreadResponse>, blocks: { type: string; text: string }[]) =>
+      host.harness.inspection.registrations.hooks["message.dispatch"]!(makeMessageDispatchHookContext({ thread, input: { blocks: blocks as never, text: "" } }));
+    const handoff = makeThreadResponse({ id: "handoff", projectId: PERSONAL_ID, status: "pending", createdAt: Date.now(), titleFallback: `Continue from @thread:${ids[0]}` });
+    host.threads.set(handoff.id, handoff);
+    await dispatch(handoff, [{ type: "text", text: `Continue from @thread:${ids[0]}\n\nkeep going` }]);
+    expect(host.store.owner("handoff")).toBe(bot.id);
+    const listed = await host.harness.behavior.runCli(["list", "--json"]);
+    const entry = (JSON.parse(listed.stdout!) as { bots: { id: string; mainThreadId: string | null }[] }).bots.find((row) => row.id === bot.id);
+    // The handoff of the oldest conversation must not become the bot's first one,
+    // and it takes the continued conversation's slot in the effective order.
+    expect(entry?.mainThreadId).toBe(ids[2]);
+    const order = (await listBotConversations(host.bb, host.store.require(bot.id), host.store.owner, host.store.detached, async () => null)).roots.map((row) => row.id);
+    expect(order).toEqual([ids[2], ids[1], "handoff", ids[0]]);
   });
 
   it("adopts at creation from the fallback title and handles the handoff plugin's attachment", async () => {

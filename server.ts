@@ -113,7 +113,11 @@ export default async function plugin(bb: BbPluginApi) {
     if (handoffFrom && handoffFrom !== thread.id && !thread.parentThreadId && (atCreation || thread.status === "pending")) {
       const source = await resolveOwner(handoffFrom, false).catch(() => null);
       if (source) {
-        const adopted = store.adoptInherited(thread.id, source, await projectToJoinFor(thread, atCreation), false, undefined, await conversationRoot(handoffFrom));
+        const root = await conversationRoot(handoffFrom);
+        // The continued conversation may not be manually ordered; pass its branch's
+        // effective order so the handoff still takes its slot rather than the top.
+        const branchOrder = (await listBotConversations(bb, store.require(source), store.owner, store.detached, resolveOwner)).roots.map((row) => row.id);
+        const adopted = store.adoptInherited(thread.id, source, await projectToJoinFor(thread, atCreation), false, undefined, root, branchOrder);
         if (adopted.joined) await state.mirror(store.require(adopted.botId));
         if (adopted.changed) publish();
         return adopted.botId;
