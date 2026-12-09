@@ -67,7 +67,7 @@ it("uses one + menu with Bot, Section, and Project without creating anything on 
   const items = within(menu).getAllByRole("menuitem");
   expect(items.map(item => item.textContent)).toEqual(["Bot", "Section", "Project"]);
   expect(items.every(item => item.classList.contains("bot-menu-item"))).toBe(true);
-  expect(slot.inspection.rpcCalls.map(call => call.method)).toEqual(["bots_list"]);
+  expect(slot.inspection.rpcCalls.map(call => call.method).filter(method => method !== "workflow_runs")).toEqual(["bots_list"]);
 });
 
 it("creates sections explicitly through the menu and lets their draft be cancelled", async () => {
@@ -98,7 +98,7 @@ it("opens the New bot page from the + menu without creating anything", async () 
   const { slot, onNavigate } = await mount(); await choose(slot, "Bot");
   expect(slot.inspection.navigateCalls).toEqual([{ method: "toPluginPanel", path: "bots", options: { subPath: "new" } }]);
   expect(onNavigate).toHaveBeenCalledOnce(); expect(slot.queryByRole("dialog")).toBeNull();
-  expect(slot.inspection.rpcCalls.map(call => call.method)).toEqual(["bots_list"]);
+  expect(slot.inspection.rpcCalls.map(call => call.method).filter(method => method !== "workflow_runs")).toEqual(["bots_list"]);
 });
 
 it("only lists linked projects and offers a searchable explicit existing-project picker", async () => {
@@ -112,7 +112,7 @@ it("only lists linked projects and offers a searchable explicit existing-project
   expect((within(form).getByRole("combobox", { name: "Existing work role" }) as HTMLSelectElement).value).toBe("member");
   fireEvent.click(within(form).getByRole("button", { name: "Unlink Existing work" }));
   expect(within(form).getByText("No projects linked")).toBeTruthy();
-  expect(slot.inspection.rpcCalls.map(call => call.method)).toEqual(["bots_list"]);
+  expect(slot.inspection.rpcCalls.map(call => call.method).filter(method => method !== "workflow_runs")).toEqual(["bots_list"]);
 });
 
 it("keeps the inline new-project draft beside the rest of the bot and links it as Owner only on Create", async () => {
@@ -139,7 +139,7 @@ it("does not create a project from an unsubmitted project draft", async () => {
   expect(createButton().disabled).toBe(false);
   fireEvent.click(slot.getByRole("button", { name: "Cancel" }));
   expect(slot.inspection.navigateCalls).toEqual([{ method: "toPluginPanel", path: "bots" }]);
-  expect(slot.inspection.rpcCalls.map(call => call.method)).toEqual(["bots_list"]);
+  expect(slot.inspection.rpcCalls.map(call => call.method).filter(method => method !== "workflow_runs")).toEqual(["bots_list"]);
 });
 
 it("keeps an explicitly created project if bot creation is cancelled, without linking it", async () => {

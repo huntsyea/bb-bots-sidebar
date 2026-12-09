@@ -71,7 +71,7 @@ it("opens a bot's page from Edit bot and its Projects section from the projects 
     { method: "toPluginPanel", path: "bots", options: { subPath: "one/projects" } },
   ]);
   expect(slot.queryByRole("dialog")).toBeNull();
-  expect(slot.inspection.rpcCalls.every((call) => call.method === "bots_list")).toBe(true);
+  expect(slot.inspection.rpcCalls.every((call) => ["bots_list", "workflow_runs"].includes(call.method))).toBe(true);
 });
 
 it("keeps Enter from saving the bot editor and lets SOUL use newlines", async () => {

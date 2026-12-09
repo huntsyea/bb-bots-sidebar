@@ -6,9 +6,10 @@ import { BotChangeRejected, type BotChange, type BotService, type CheckedBotChan
 import type { BotChangeApproval } from "./bot-change-approval";
 import { BOT_CHANGE_APPROVAL_RENDERER } from "./bot-change-approval";
 import { listBotConversations } from "./bot-conversations";
-import { conversationRoots, orderConversations } from "./conversation-order";
 import { randomAvatar } from "./appearance";
 import { projectLaunchEnvironment, worktreeLaunchEnvironment, ownedConversationProjectId } from "./worktree-launch";
+import type { CompletionRecord } from "./completion";
+import { mainConversationId, toCompletionThread } from "./completion-server";
 
 const MESSAGE_MAX_CHARS = 12000;
 const APPROVAL_TIMEOUT_MS = 10 * 60_000;
@@ -21,6 +22,8 @@ export interface BotsCliDeps {
   store: BotStore;
   service: BotService;
   resolveOwner: (threadId: string, persist?: boolean) => Promise<string | null>;
+  /** Stored completions; the default recipient is the first conversation that is not completed. */
+  completionRecords?: () => ReadonlyMap<string, CompletionRecord>;
 }
 
 type Sender = { threadId: string; bot: BotMetadata | null } | null;
@@ -50,7 +53,7 @@ const json = { type: "boolean", description: "Print machine-readable JSON" } as 
 const ok = (stdout: string) => ({ exitCode: 0, stdout });
 const output = (asJson: boolean, value: unknown, text: string) => ok(asJson ? JSON.stringify(value) : text);
 
-export function registerBotsCli(bb: BbPluginApi, { store, service, resolveOwner }: BotsCliDeps) {
+export function registerBotsCli(bb: BbPluginApi, { store, service, resolveOwner, completionRecords = () => new Map() }: BotsCliDeps) {
   // The plugin setting that gates agents; its stored name `agentBotChanges` must not change.
   const settings = bb.settings.define({
     agentBotChanges: {
@@ -354,7 +357,7 @@ export function registerBotsCli(bb: BbPluginApi, { store, service, resolveOwner 
           const message = positionals.message.trim();
           if (!message || message.length > MESSAGE_MAX_CHARS) throw new PluginCliError(`Message must contain 1-${MESSAGE_MAX_CHARS} characters`, { code: "invalid_message" });
           const bot = botFor(positionals.bot);
-          const threadId = options.thread ?? (await listBotConversations(bb, bot, store.owner, resolveOwner)).roots[0]?.id;
+          const threadId = options.thread ?? mainConversationId((await listBotConversations(bb, bot, store.owner, resolveOwner)).rows.map(toCompletionThread), bot.threadOrder, completionRecords()) ?? undefined;
           if (!threadId) throw new PluginCliError("This bot has no visible conversation. Start one with bb bots chat, or choose a bound conversation with --thread.", { code: "no_conversation" });
           if (ctx.threadId === threadId) throw new PluginCliError("Cannot message the current conversation. Choose another bot or conversation.", { code: "self_message" });
           ctx.signal?.throwIfAborted();
@@ -458,7 +461,8 @@ export function registerBotsCli(bb: BbPluginApi, { store, service, resolveOwner 
         : runtime === "error" || thread.queuedWork === "failed" ? "error" : "idle";
       if (rank[status] > rank[result.get(owner) ?? "idle"]) result.set(owner, status);
     }
-    const firstThreads = new Map(store.list().map(bot => [bot.id, conversationRoots(orderConversations(botRows.get(bot.id) ?? [], bot.threadOrder))[0]?.id]));
+    const records = completionRecords();
+    const firstThreads = new Map(store.list().map(bot => [bot.id, mainConversationId((botRows.get(bot.id) ?? []).map(toCompletionThread), bot.threadOrder, records) ?? undefined]));
     return { activity: result, firstThreads };
   }
   async function resolveSender(ctx: PluginCliContext): Promise<Sender> {

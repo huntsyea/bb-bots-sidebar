@@ -4,15 +4,59 @@ Local fork of [tobi/bb-bots-sidebar](https://github.com/tobi/bb-bots-sidebar).
 `main` is our branch, pushed to `origin` ([huntsyea/bb-bots-sidebar](https://github.com/huntsyea/bb-bots-sidebar)).
 The `upstream` remote is fetch-only (push is disabled).
 
-- **Base:** upstream `v1.0.0`
+- **Base:** upstream `v1.1.0` (`f239974`, BBP-90; previously `v1.0.0`)
 - **Installed in BB from:** this directory (`bb plugin install <path>`)
+
+## Upstream 1.1.0 merge (BBP-90) — 2026-12-09
+
+Merged `upstream/main` (`f239974`, release 1.1.0) into `sync/BBP-90` with a real
+merge commit. Version is now 1.1.0; the fork keeps its own SDK pin and engines.
+
+What came in: conversation completion (hover checkbox, "N completed" reveal),
+auto-complete/auto-archive settings, auto-unfold on navigation and activity,
+workflow runs as virtual children, the handoff rule, the thread bot picker with
+"change bot" from the header and Info tab, the Info-tab bot prompt preview, and
+the additive `thread_completion` / `thread_detached` tables.
+
+Conflicts and how each was resolved:
+
+| File | Resolution |
+|---|---|
+| `PLUGIN_OVERVIEW.md` | Upstream's tightened wording with the fork's requirements (BB 0.51.0, SDK 0.6.216). |
+| `package.json` | Version 1.1.0 from upstream; kept `@get-bb/plugin-sdk` 0.6.216 and `bb >=0.51.0` / `bbPluginSdk >=0.6.216`. |
+| `package-lock.json` | Regenerated with `npm install`, never hand-merged. |
+| `contract.ts` | Union: the fork's `sidebar_mode_*` methods plus upstream's `thread_bot`, `thread_bot_prompt`, `conversation_set_bot`, `workflow_runs`, and the extended `bots_list` (`completions`, `detachedThreadIds`). |
+| `server.ts` | Union: `createBotService` and the fork's sidebar-mode/instructions-preview imports alongside completion, workflow runs and handoff; `registerBotsCli` keeps the fork's deps object and adds `completionRecords`; `botService.validateLinks` and the fork's 4-argument `listBotConversations` at the new call sites. |
+| `lib/bots-cli.ts` | Kept the fork's `defineCli` commands, settings gate, delete and approval flow; ported upstream's completed-aware default recipient (`mainConversationId` over `completionRecords`) into `bb bots list` and `bb bots message`. |
+| `app.tsx` | Kept the fork's page-based editor and its `hooks/use-bot-data.ts` (upstream's inline hook and `BotEditor` dialog were deleted, as before); took upstream's completion, workflow, auto-unfold and thread-bot wiring. Row layout stayed the fork's (right-end count/chevron, inline complete + archive); see below. |
+| `tests/*` (4 files) | Kept the fork's page-based expectations and adapted the fixture props upstream did not know (`experimental_scrollElement`, `workflow_runs` reads, completion-aware archive/row order). |
+
+SDK 0.6.216 ports of upstream code:
+
+| Upstream | Fork |
+|---|---|
+| `experimental_threadHeaderAction` + `PluginThreadHeaderActionProps` for the header bot picker (retired in 0.6.216; its documented replacement, a header thread action, cannot hold a picker). | A slim right-aligned `experimental_threadHeaderRow` (`ThreadBotHeaderRow`). The Info-tab row and prompt section keep their public slots. `tests/thread-bot-ui.test.tsx` pins the header row. |
+| `isBusy` read `activity.activeGoalCount`, removed in 0.6.216. | The busy test covers live work, queued input, a pending question, workflows, background agents/commands and plan mode only. |
+| Upstream `listBotConversations(bb, bot, resolveOwner)` (3 args). | The fork's 4-argument form (`store.owner` first) at every call site, including upstream's new `conversation_set_bot`. |
+| Upstream rows led with a disclosure and showed archive in a pop-down below the complete box. | The fork keeps AGENTS.md's row contract: count and chevron at the RIGHT end, complete then the single inline archive button before them, no overlay menu, no leaf spacer. |
+| Upstream `searchQuery` test props. | `experimental_scrollElement`, per the BBP-78 table. |
+
+Defaults and data: auto-complete stays on at 72 h and auto-archive stays off
+(upstream's defaults). `thread_completion` and `thread_detached` are appended
+migrations; no existing bot row, `bot_state` row or project owner row is
+rewritten, and nothing is migrated. `bb bots message` now defaults to the first
+ordered root that is not completed, the same conversation the sidebar opens.
+
+Validation: `npm run typecheck`, `npm test` (611 tests in 60 files; 571 before the
+merge) and `bb plugin build .` pass in the isolated worktree. No plugin was
+reloaded or installed and no live data was touched.
 
 ## Current requirements — 2026-12-06
 
 `package.json` requires BB `>=0.51.0` and Plugin SDK `>=0.6.216` (BBP-78; BB
 0.51.0 ships SDK 0.6.216). The SDK stays a devDependency: bb shims it at
 runtime, so nothing about it belongs in the installed production tree. The
-README gives older minimum versions; its Git install example selects upstream.
+README states the same minimums; its Git install example still selects upstream.
 This fork is installed from `/Users/huntsyea/Dev/bb-plugins/bb-bots-sidebar`.
 The BBP-5 merge is now in `main`. The preparation results below are historical.
 
@@ -69,6 +113,9 @@ No user-visible behaviour changed in this upgrade.
 | `listBotConversations` answers ownership in memory over the listed threads with `resolveOwner`'s rule and falls back to `resolveOwner` only for an unlisted ancestor (BBP-57). This removes about one `threads.get` per open thread from every reorder, drop-to-end assign and `bb bots message`. Offered upstream as [tobi/bb-bots-sidebar#8](https://github.com/tobi/bb-bots-sidebar/pull/8), the same change; drop this row once that merges and is synced. | `lib/bot-conversations.ts`, call sites in `server.ts` and `lib/bots-cli.ts`, `tests/bot-conversations.test.ts` |
 | Deleting a bot (BBP-65): `bb bots delete <bot> [--dry-run] [--json]`, the `bot_delete` RPC and "Delete bot…" in the bot's menu, as a checked change in the bot write module. It is refused while the bot owns a project (`project_owned`) or a change approval for it is pending (`approval_pending`). An agent's delete always shows the approval form, even with Allow. Before anything is deleted, it writes `state/_deleted-bots/<bot-id>-<UTC stamp>.json` under the plugin data folder (format `bots-sidebar.deleted-bot` v1: the full stored record, bindings, legacy records and readable SOUL/MEMORY/settings) and reads it back. Deleting removes the bot's rows, bindings, starts and private records; its conversations stay as ordinary threads. The bot's own `state/<bot-id>/` export folder is left in place. No schema change. | `lib/bot-service.ts`, `lib/bot-export.ts`, `remove` in `lib/bot-store.ts`, `lib/bots-cli.ts`, `components/bot-delete-dialog.tsx`, `components/bot-change-approval.tsx`, `app.tsx`, `bot_delete` in `contract.ts`/`server.ts` |
 | Read-only `instructions_preview({ botId, projectId })` RPC for Memory Lab (BBP-73, SPEC §8 H2). It returns `{ botId, projectId, mode, instructions, characters }`, where `instructions` comes from the same `botInstructions(bot, botProjectContext(...))` call the agent configure path makes, and `mode` is the project relationship (owner, member, unjoined, personal or legacy-home). It reads the stored record and the project list only, with no writes and no state preparation. An unknown ID returns `Bot not found: <id>` or `Project not found: <id>`. | `lib/instructions-preview.ts`, `instructions_preview` in `contract.ts`/`server.ts`, `tests/instructions-preview.test.ts` |
+| Conversation completion is upstream's (BBP-90): complete and archive stay inline at the right edge before the count/chevron, completed rows leave the bot's list behind an "N completed" toggle, and auto-complete/auto-archive are plugin settings. The row keeps the fork's right-end disclosure rather than upstream's leading chevron. | `components/conversation-row-actions.tsx`, `components/conversation-complete-checkbox.tsx`, `lib/completion.ts`, `lib/completion-server.ts`, `lib/conversations.ts`, `style.css` |
+| The thread bot picker is upstream's, in a slim header row and the Info-tab row, because SDK 0.6.216 retires the inline header-action slot. | `components/thread-bot-picker.tsx`, `thread_bot` / `thread_bot_prompt` / `conversation_set_bot` in `contract.ts`/`server.ts` |
+| Workflow runs appear as virtual children of their starting conversation, and handoffs stay with the bot they continue (BBP-90). | `lib/workflow-runs.ts`, `lib/workflow-runs-server.ts`, `lib/handoff-source.ts`, `components/workflow-runs.tsx` |
 | Bots is a collapsible panel above the thread list instead of a Threads / Bots tab pair (live since 2026-12-03, recorded in BBP-76). | `app.tsx`, `components/sidebar-mode-tabs.tsx`, `tests/sidebar-bots-panel.test.tsx` |
 | Full-page bot editor (BBP-76). Edit and Create open a page at `/plugins/bots-sidebar/bots/<botId>[/<section>]` or `bots/new` instead of a modal, and Settings has a Bots section that lists bots and links there. One scrolling form: Identity, Instructions, Memory, Projects, New conversations, Advanced, Delete. Unsaved drafts stay in sessionStorage; a bot changed elsewhere is rebased per field and conflicts are shown. Frontend only: no RPC, schema or storage change. Creating a bot lands on its page rather than opening its first conversation. | `components/bots-page.tsx`, `lib/bot-draft.ts`, `lib/bots-page.ts`, `hooks/use-bot-data.ts`, `components/launch-preset-editor.tsx`, `components/ui/settings-section.tsx`, `components/ui/icon.tsx` (both vendored from bb's plugin registry, desktop-v0.51.0) |
 | Tests run with `--no-experimental-webstorage`, so Node 26's global `localStorage` does not shadow jsdom's. | `package.json`, `tests/setup.ts` |

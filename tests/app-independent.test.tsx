@@ -147,7 +147,7 @@ describe("independent bot identities", () => {
     expect(composer.props?.defaultEnvironment).toEqual(personalEnvironment);
     expect(slot.inspection.navigateCalls).toEqual([]);
     // The personal project comes from bots_list, not the sidebar project cache.
-    expect(slot.inspection.rpcCalls.map((call) => call.method)).toEqual(["bots_list", "bot_prepare", "bots_list"]);
+    expect(slot.inspection.rpcCalls.map((call) => call.method).filter((method) => method !== "workflow_runs")).toEqual(["bots_list", "bot_prepare", "bots_list"]);
     await act(() => composer.props!.onSubmit(personalRequest));
     expect(slot.inspection.rpcCalls).toContainEqual({ method: "conversation_create", input: { botId: "solo", makeMain: false, request: personalRequest } });
     expect(slot.inspection.rpcCalls.some((call) => call.method === "main_set")).toBe(false);

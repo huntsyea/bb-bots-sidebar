@@ -71,12 +71,15 @@ Preserve the approved interaction model below. An older source snapshot once
 reintroduced removed controls during development. Do not restore old snapshots
 or reintroduce hover toolbars when making unrelated changes.
 
-- Clicking a bot opens its first ordered top-level conversation without changing
-  expansion. No special main UI: legacy main pointers remain compatibility data.
+- Clicking a bot opens its first ordered top-level conversation, which unfolds the
+  bot like any navigation into it. No special main UI: legacy main pointers remain
+  compatibility data.
   A separate end chevron toggles the whole list and counts all top-level roots.
   Double-clicking the bot name/avatar also toggles the list; the first click
   retains normal navigation, without repeating it on the second click.
-  Bots start collapsed; navigation and dialog assignment never automatically expand them.
+  Bots start collapsed. Viewing one of a bot's conversations, or the bot starting live
+  work or waiting for input, unfolds it. Only those transitions expand; the user can fold
+  it again, and it stays folded until the next transition. Dialog assignment never expands.
   Successful outside conversation drops immediately unfold the destination bot,
   then scroll the added conversation into view when the refreshed list renders.
   Explicit expansion shows all roots, including the former main. Children retain
@@ -93,15 +96,19 @@ or reintroduce hover toolbars when making unrelated changes.
   unread state, pinning, and navigation never reshuffle them. No bot-root overflow.
   Do not change bindings, parents, projects, environments, or historical main
   pointers to reorder. Click target, activity badge, project defaults,
-  and default bot-message destination use the same first visible root.
+  and default bot-message destination use the same first visible root that is not
+  completed (one rule, `mainConversationId`).
   Bot rows retain the bot name and role/title, followed by owned project names
   in the subtitle. Never substitute a conversation title or show member-only
   projects as owned. Keep this label stable when folding; truncate with full hover text.
 - Counts/chevrons never navigate. No Topics/Main's children labels or divider.
-  No multi-action hover overlay toolbars. Conversation rows may show one inline
-  archive button on hover/keyboard focus (always available on touch), immediately
-  LEFT of the count/chevron. Keep it outside the navigation link and prevent
-  archive clicks from navigating or toggling children. Use BB Button/Tooltip and
+  No multi-action hover overlay toolbars. Bot conversation rows show complete and then
+  the one inline archive button at the right edge, revealed on hover/keyboard focus
+  (always on touch) and reserving no width otherwise so titles get the full row. A
+  completed row keeps its complete box visible so it can be undone. Archive never moves
+  into a pop-down overlay. Chats rows show the inline hover archive button only. Both
+  sit LEFT of the count/chevron. Keep controls outside the navigation link and prevent
+  their clicks from navigating or toggling children. Use BB Button/Tooltip and
   the native archive action, which also archives child conversations.
 - The Bots header has ONE + dropdown: Bot / Section / Project. Do not restore a
   separate + Section button or make + directly open the bot editor. Section creation
@@ -207,16 +214,56 @@ or reintroduce hover toolbars when making unrelated changes.
   rename/archive, older unassigned Chats grouped under N Other, and status icons.
 - Highlight the actual current chat with `[aria-current="page"]` styles (the
   Tailwind `aria-current:` variant only matches `true`). Child branches default
-  closed. Put the child count and disclosure chevron at the RIGHT end (`6 ›`),
-  not on the left; no disclosure spacers for leaf rows and never overlay toolbars. Selected
-  rows use background highlighting only, without a left stripe.
-  Reveal the current chat's ancestor path on navigation.
+  closed. Put the child count and disclosure chevron at the RIGHT end (`6 ›`), not on
+  the left; no disclosure spacers for leaf rows and never overlay toolbars. Upstream
+  1.1.0 leads rows with a chevron and reserves a `.conversation-disclosure-slot` on
+  leaves; the fork keeps its right-end rule (BBP-90). Workflow child rows may still
+  use the leading slot. Selected rows use background highlighting only, without a
+  left stripe. Reveal the current chat's ancestor path on navigation.
 - The avatar's bottom-right activity badge reflects its FIRST conversation, not
   aggregate bot work. Small pulsing dots to its left count other working threads,
   including collapsed descendants; three slots maximum, with + and an exact-count
   tooltip on overflow. Keep an idle first conversation visually distinct from busy others.
   Waiting takes precedence over working; preserve unread errors, ignore archived
   activity, and disable all animation under reduced motion. Counts never navigate.
+- Thread bot picker: every thread's header (a slim right-aligned `experimental_threadHeaderRow`,
+  because SDK 0.6.216 retires the inline header-action slot and its header thread action
+  cannot hold a picker) and Info tab (`experimental_threadInfoRow`, thread group) show its
+  bot as a "No bot"/bot select, registered regardless of which thread list is active. This explicit user choice is the
+  one place a conversation may move between bots (`conversation_set_bot`): its subtree
+  in the old bot moves with it, the target joins a work project as Member, and main
+  pointers stay. "No bot" writes `thread_detached`, which stops parent/fork inheritance on
+  server and client until any explicit assignment clears it. Routing never steals.
+- Bot prompt preview: an Info tab section (`experimental_threadInfoSection`, group "0_bot",
+  directly below the details rows) shows the bot's system-prompt additions via
+  `thread_bot_prompt`, built by the same `botAgentConfiguration` as `bb.agents.configure`.
+  Each block starts folded; never fork that text into a second formatter.
+- Handoffs: a new top-level thread whose FIRST message is BB's native handoff
+  (`Continue from @thread:<id>`) or the handoff plugin's `handoff-<id>-<ts>.md`
+  attachment joins the continued thread's bot (at creation via `titleFallback`, or at
+  first dispatch while `pending`), placed just before the continued root in
+  `threadOrder` so a handoff of the main becomes main. Never reassign on later mentions,
+  for non-pending threads, or from unassigned chats (project default applies instead).
+- Workflows: live BB workflow runs appear as virtual child rows of the conversation that
+  started them (after real children; not threads, no complete/archive). The source is
+  the workflows plugin's hidden agent threads (`originPluginId: "workflows"`,
+  `lifecycleOwnerThreadId` = owner, run name/id parsed from `titleFallback`); it
+  archives finished agents, so only live agents are known. A run reveals its agent
+  threads; viewing an agent unfolds its bot, owner, and run. A newly started run reveals
+  itself once. A live run keeps its owner busy for completion and reopens it.
+- Completion (plugin DB `thread_completion`, never BB thread state): a completed bot
+  conversation leaves its bot's list. Live work, a pending question, queued input, or
+  attention newer than completedAt reopens it; `thread.active`/`interaction.pending`/
+  `thread.unarchived` clear the row and restart its idle clock. The viewed conversation
+  always stays visible with its ancestors. Hidden completed trees appear behind a small
+  "N completed" toggle below the expanded list. Manually completing covers the subtree;
+  un-completing affects only that row. Working rows cannot be completed.
+  The first ordered root that is not completed is the bot's main: click target, badge,
+  defaults. Auto-complete (default on, 72 h / 3 days idle) and auto-archive (default off, N days
+  after completion; 0 = immediately) are native plugin settings, run every 15 minutes, and
+  never touch the main, pinned, or busy conversations. A parent auto-completes only after
+  its whole subtree qualifies; auto-archive only archives top-most fully completed subtrees
+  because native archive cascades.
 - Completed conversation status is a green dot when unviewed, then a smaller gray
   dot after viewing—not a checkmark. Preserve working/waiting/error indicators.
 - Unassigned Chats may be assigned through the dialog or dragged onto a bot row.
@@ -257,8 +304,8 @@ or reintroduce hover toolbars when making unrelated changes.
   Configuration stays read-only; project state reads refresh the relationship.
 - `bb bots list` exposes paginated public metadata, never private bot documents.
   `bb bots message` uses native `threads.send` with `queue-if-active` and the invoking
-  `senderThreadId`. Default to the first visible ordered root; explicit reply threads must resolve
-  to the recipient bot. Resolve sender identity from bindings/inheritance, not project ownership.
+  `senderThreadId`. Default to the first visible ordered root that is not completed (the same
+  root the sidebar navigates to); explicit reply threads must resolve to the recipient bot. Resolve sender identity from bindings/inheritance, not project ownership.
   Never forge a sender, auto-create a conversation, or change permissions/bindings to send.
 - Frame messages as asynchronous agent coordination, not user approval. Include an exact
   sender-conversation reply command and discourage acknowledgement-only loops.

@@ -1,3 +1,4 @@
+import { expandBot } from "./select-helper";
 // @vitest-environment jsdom
 import { useState } from "react";
 import { afterEach, expect, it } from "vitest";
@@ -31,7 +32,7 @@ async function mount(personal: boolean, older = false) {
     rpc: { bots_list: () => ({ personalProjectId, bots: personal ? [] : [bot], sections: [], hosts: [], projects: [{ id: "project", name: "Test project" }], warnings: [], threadBindings: personal ? [] : rows.filter((row) => !row.parentThreadId).map((row) => ({ threadId: row.id, botId: bot.id })) }) },
   });
   await slot.findByText(personal ? "Chats" : "Test bot");
-  if (!personal) fireEvent.click(slot.getByRole("button", { name: "Expand conversations for Test bot" }));
+  if (!personal) await expandBot(slot, "Test bot");
   return slot;
 }
 
@@ -39,11 +40,13 @@ it.each([false, true])("children default closed and form nested, independently c
   const slot = await mount(personal);
   expect(slot.queryByText("Conversation child")).toBeNull();
   const toggle = slot.getByRole("button", { name: "Expand children of Conversation root" });
+  // The count and chevron sit at the right end of the row; leaf rows draw nothing.
   expect(toggle.textContent?.trim()).toBe("1");
+  expect(toggle.getAttribute("title")).toBe("1 child");
   expect(toggle.parentElement?.lastElementChild).toBe(toggle);
-  expect(toggle.previousElementSibling?.getAttribute("data-archive-thread-id")).toBe("root");
-  expect(toggle.previousElementSibling?.previousElementSibling?.getAttribute("data-sidebar-thread-id")).toBe("root");
-  expect(slot.container.querySelector(".conversation-disclosure-spacer")).toBeNull();
+  const leaf = slot.container.querySelector('[data-sidebar-thread-id="leaf"]') ?? slot.container.querySelector("[data-sidebar-thread-id]:not([data-sidebar-thread-id=root])");
+  expect(leaf?.parentElement?.querySelector(".conversation-disclosure")).toBeNull();
+  expect(slot.container.querySelector(".conversation-disclosure-slot")).toBeNull();
   fireEvent.click(toggle);
   const child = slot.getByText("Conversation child");
   expect(child.closest("ul")?.classList.contains("conversation-children")).toBe(true);

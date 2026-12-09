@@ -164,16 +164,40 @@
   opacity: 0;
   pointer-events: none;
 }
-.thread-row:hover > .conversation-archive,
-.thread-row:has(:focus-visible) > .conversation-archive,
 .recent-row:hover > .conversation-archive,
 .recent-row:has(:focus-visible) > .conversation-archive,
 .conversation-archive:focus-visible {
   opacity: 1;
   pointer-events: auto;
 }
+/* Right edge of bot rows: complete then the one inline archive button, before
+   the child count and disclosure. Hidden rows reserve no width, so titles use
+   the full row until hover/focus. Touch has no hover, so they stay visible. */
+.conversation-actions { display: none; flex: 0 0 auto; align-items: center; }
+.conversation-complete { opacity: 1; pointer-events: auto; }
+.conversation-complete:disabled { opacity: 0.3; }
+.conversation-actions .conversation-archive { opacity: 1; pointer-events: auto; }
+/* A completed row keeps its complete button visible to undo it. */
+.thread-row:has(> .conversation-actions .conversation-complete[data-completed="true"]) > .conversation-actions { display: flex; }
+@media (hover: hover) and (pointer: fine) {
+  .thread-row:hover > .conversation-actions,
+  .thread-row:has(:focus-visible) > .conversation-actions { display: flex; }
+}
+.conversation-complete[data-completed="true"] { color: var(--success); }
+.thread-row[data-completed="true"] > a { opacity: 0.6; }
+.completed-toggle {
+  display: block;
+  margin: 0.125rem 0 0 0.25rem;
+  padding: 0 0.375rem;
+  height: 1.25rem;
+  border-radius: 0.25rem;
+  font-size: 10px;
+  color: var(--muted-foreground);
+}
+.completed-toggle:hover { background: var(--state-hover); color: var(--foreground); }
 @media (hover: none), (pointer: coarse) {
   .conversation-archive, .bot-new-conversation { opacity: 1; pointer-events: auto; }
+  .thread-row > .conversation-actions { display: flex; }
 }
 .thread-row[aria-current="page"],
 .recent-row[aria-current="page"] {
@@ -183,6 +207,16 @@
 .thread-row[data-active-descendant="true"],
 .recent-row[data-active-descendant="true"] {
   background: var(--state-active);
+}
+/* Leading disclosure. Leaf rows keep the empty slot so titles align. */
+.conversation-disclosure-slot {
+  display: flex;
+  width: 0.875rem;
+  height: 1.4rem;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  margin-right: 0.125rem;
 }
 .conversation-disclosure {
   display: flex;
@@ -197,6 +231,12 @@
   cursor: pointer;
   border-radius: 3px;
 }
+.conversation-disclosure.conversation-disclosure-slot { width: 0.875rem; margin: 0 0.125rem 0 0; padding: 0; gap: 0; }
+.conversation-disclosure-slot .tiny-icon, .conversation-disclosure-slot > svg { width: 12px; height: 12px; }
+.workflow-run-row { cursor: pointer; }
+.workflow-run-row .conversation-disclosure-slot { color: var(--muted-foreground); }
+.workflow-run-count { font-size: 9px; color: var(--muted-foreground); }
+.workflow-agent-row[aria-current="page"] { background: var(--state-active); color: var(--foreground); }
 .conversation-disclosure:hover { color: var(--foreground); background: var(--state-active); }
 .conversation-children {
   margin-left: 0.4375rem;

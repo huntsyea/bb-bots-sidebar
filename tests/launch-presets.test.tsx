@@ -1,3 +1,4 @@
+import { expandBot } from "./select-helper";
 // @vitest-environment jsdom
 import { createElement } from "react";
 import type { NewThreadComposerProps } from "@get-bb/plugin-sdk/app";
@@ -133,7 +134,7 @@ it("keeps an explicit checkout action a checkout even when the bot prefers workt
 
 it("does not apply a new-conversation preset to forks", async () => {
   const slot = await (await mount(preset, true)).sidebar();
-  fireEvent.click(slot.getByRole("button", { name: `Expand conversations for ${bot.name}` }));
+  await expandBot(slot, bot.name);
   fireEvent.contextMenu(slot.getByText("Conversation main"));
   fireEvent.click(await slot.findByRole("menuitem", { name: "Fork in same environment…" }));
   await slot.findByRole("dialog", { name: "Fork conversation" });
