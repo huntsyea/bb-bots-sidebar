@@ -1,11 +1,18 @@
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import { ConversationStatusIcon, conversationStatus } from "./conversation-status-icon";
 
+/** Which unread notifications the avatar pulses for; shared with the sidebar row. */
+export function botUnreadNotifications(threads: readonly PluginSidebarThread[]) {
+  const visible = threads.filter((thread) => !thread.isArchived);
+  return {
+    unreadError: visible.some((thread) => thread.isUnread && conversationStatus(thread).state === "error"),
+    unreadDone: visible.some((thread) => thread.isUnread && ["done", "error"].includes(conversationStatus(thread).state)),
+  };
+}
+
 function UnreadBadge({ error, alongsideActivity = false }: { error: boolean; alongsideActivity?: boolean }) {
   const label = error ? "Finished conversation has an unread error" : "Finished conversation is unread";
-  return <span className={`bot-done-badge ${error ? "bot-done-badge-error" : ""}`} data-with-activity={alongsideActivity} role="img" aria-label={label} title={label}>
-    {error ? <svg aria-hidden="true" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M6 2.5v4M6 9h.01" /></svg> : null}
-  </span>;
+  return <span className={`bot-done-badge ${error ? "bot-done-badge-error" : ""}`} data-with-activity={alongsideActivity} role="img" aria-label={label} title={label} />;
 }
 
 export function BotActivityBadge({ threads, mainThreadId }: { threads: readonly PluginSidebarThread[]; mainThreadId: string | null }) {
@@ -13,8 +20,7 @@ export function BotActivityBadge({ threads, mainThreadId }: { threads: readonly 
   const main = visible.find((thread) => thread.id === mainThreadId);
   const mainStatus = main ? conversationStatus(main) : null;
   const otherWorking = visible.filter((thread) => thread.id !== mainThreadId && conversationStatus(thread).state === "working");
-  const unreadError = visible.some((thread) => thread.isUnread && conversationStatus(thread).state === "error");
-  const unreadDone = visible.some((thread) => thread.isUnread && ["done", "error"].includes(conversationStatus(thread).state));
+  const { unreadDone, unreadError } = botUnreadNotifications(threads);
   const active = mainStatus?.state === "working" || mainStatus?.state === "waiting" || otherWorking.length > 0;
   if (!active) return unreadDone ? <UnreadBadge error={unreadError} /> : null;
 

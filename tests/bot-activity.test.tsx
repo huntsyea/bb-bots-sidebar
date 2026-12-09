@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import { loadPluginApp } from "@get-bb/plugin-sdk/testing/app";
 import { renderSlot } from "./sidebar-host";
 import { BotActivityBadge } from "../components/bot-activity-badge";
+import { BotNotificationPulse } from "../components/bot-notification-pulse";
 import { bot, personalProjectId, thread } from "./fixtures";
 
 afterEach(cleanup);
@@ -82,6 +83,49 @@ it("removes activity when work finishes and keeps unread completion as a dot, no
   expect(done.querySelector("svg")).toBeNull();
   view.rerender(<BotActivityBadge mainThreadId="main" threads={[thread("main", 1)]} />);
   expect(view.container.childElementCount).toBe(0);
+});
+
+it("keeps a solid green or red dot, without a glyph, until the conversation is read", () => {
+  const view = render(<BotActivityBadge mainThreadId="main" threads={[thread("main", 1, { indicator: "unread-success", isUnread: true })]} />);
+  const done = view.getByRole("img", { name: "Finished conversation is unread" });
+  expect(done.className).toContain("bot-done-badge");
+  expect(done.querySelector("svg")).toBeNull();
+  view.rerender(<BotActivityBadge mainThreadId="main" threads={[thread("main", 1, { indicator: "unread-error", isUnread: true })]} />);
+  const error = view.getByRole("img", { name: "Finished conversation has an unread error" });
+  expect(error.className).toContain("bot-done-badge-error");
+  expect(error.querySelector("svg")).toBeNull();
+  view.rerender(<BotActivityBadge mainThreadId="main" threads={[thread("main", 1, { indicator: "unread-success" })]} />);
+  expect(view.container.childElementCount).toBe(0);
+});
+
+it("pulses once when a finished or failed conversation becomes unread", () => {
+  const view = render(<BotNotificationPulse unreadDone={false} unreadError={false} dropActive={false}>avatar</BotNotificationPulse>);
+  const shell = () => view.container.querySelector<HTMLElement>(".bot-icon-shell")!;
+  expect(shell().hasAttribute("data-pulse")).toBe(false);
+  view.rerender(<BotNotificationPulse unreadDone unreadError={false} dropActive={false}>avatar</BotNotificationPulse>);
+  expect(shell().getAttribute("data-pulse")).toBe("done");
+  view.rerender(<BotNotificationPulse unreadDone unreadError dropActive={false}>avatar</BotNotificationPulse>);
+  expect(shell().getAttribute("data-pulse")).toBe("error");
+});
+
+it("does not pulse on a mount that is already unread, and stops after the animation", () => {
+  const view = render(<BotNotificationPulse unreadDone unreadError={false} dropActive={false}>avatar</BotNotificationPulse>);
+  const shell = () => view.container.querySelector<HTMLElement>(".bot-icon-shell")!;
+  expect(shell().hasAttribute("data-pulse")).toBe(false);
+  // Activity changes alone (the wrapper turning into a drop zone) never flash it.
+  view.rerender(<BotNotificationPulse unreadDone unreadError={false} dropActive>avatar</BotNotificationPulse>);
+  expect(shell().hasAttribute("data-pulse")).toBe(false);
+  // Reading the conversation and finishing another one does pulse once…
+  view.rerender(<BotNotificationPulse unreadDone={false} unreadError={false} dropActive={false}>avatar</BotNotificationPulse>);
+  view.rerender(<BotNotificationPulse unreadDone unreadError={false} dropActive={false}>avatar</BotNotificationPulse>);
+  expect(shell().getAttribute("data-pulse")).toBe("done");
+  // …and the wrapper clears itself when that one-shot animation ends.
+  // jsdom has no AnimationEvent, so React 19 subscribes to the prefixed name.
+  act(() => {
+    shell().dispatchEvent(new Event("animationend", { bubbles: true }));
+    shell().dispatchEvent(new Event("webkitAnimationEnd", { bubbles: true }));
+  });
+  expect(shell().hasAttribute("data-pulse")).toBe(false);
 });
 
 const app = await loadPluginApp(() => import("../app"));

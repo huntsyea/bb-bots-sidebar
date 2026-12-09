@@ -27,7 +27,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { RenameConversationDialog } from "@/components/rename-conversation-dialog";
 import { SidebarConversationStatus } from "@/components/sidebar-conversation-status";
-import { BotActivityBadge } from "@/components/bot-activity-badge";
+import { BotActivityBadge, botUnreadNotifications } from "@/components/bot-activity-badge";
+import { BotNotificationPulse } from "@/components/bot-notification-pulse";
 import { ConversationArchiveButton } from "@/components/conversation-archive-button";
 import { BotNewConversationButton } from "@/components/bot-new-conversation-button";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -256,7 +257,7 @@ function BotGroup({
   const latest = roots[0];
   const subtitle = [metadata.role, ownedProjectNames.join(", ")].filter(Boolean).join(" · ");
   const subtitleTitle = [metadata.role, ownedProjectNames.length ? `Owned projects: ${ownedProjectNames.join(", ")}` : ""].filter(Boolean).join(" · ");
-  const idleVariant = [...metadata.id].reduce((total, character) => total + character.charCodeAt(0), 0) % 3;
+  const { unreadDone, unreadError } = botUnreadNotifications(threads);
   return (
     <section className="project-group">
       <RowContextMenu items={[
@@ -271,10 +272,10 @@ function BotGroup({
       ]}>
       <div className="project-row relative flex cursor-grab items-center rounded-lg px-1.5 aria-current:bg-state-active data-[hidden=true]:opacity-55 data-[dragging=true]:opacity-35 active:cursor-grabbing" aria-current={botSelected ? "page" : undefined} data-hidden={hidden} data-dragging={dragging} data-bot-drop-target={metadata.id} data-conversation-drop={Boolean(dropHint)} draggable onDragStart={onDragStart} onDragEnd={onDragEnd}>
         <button type="button" className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left" onClick={(event) => { if (event.detail < 2) onOpenBot(); }} onDoubleClick={(event) => { event.preventDefault(); onToggleTopics(); }}>
-          <span data-bot-drop-first data-drop-active={conversationDropTarget === "first"} className="bot-icon-shell relative flex size-8 shrink-0 items-center justify-center">
-            <SidebarBotIcon botId={metadata.id} avatar={metadata.avatar} threads={threads} idleVariant={idleVariant} selected={botSelected} />
+          <BotNotificationPulse unreadDone={unreadDone} unreadError={unreadError} dropActive={conversationDropTarget === "first"}>
+            <SidebarBotIcon avatar={metadata.avatar} threads={threads} selected={botSelected} />
             <BotActivityBadge threads={threads} mainThreadId={latest?.id ?? null} />
-          </span>
+          </BotNotificationPulse>
           <span data-bot-drop-append data-drop-active={conversationDropTarget === "last"} className="min-w-0 flex-1">
             <span className="flex items-baseline gap-2">
               <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-foreground">{metadata.name}</span>
