@@ -43,7 +43,7 @@ it("falls back to a lookup only for an ancestor missing from the listed rows", a
 });
 
 it("stops inheritance at a conversation set to No bot, so moving its parent leaves it alone", async () => {
-  const { host, bot, main } = await setup();
+  const { host, main } = await setup();
   const other = await host.create("Other", []);
   host.threads.set("child", makeThreadResponse({ id: "child", projectId: PERSONAL_ID, parentThreadId: main }));
   // The user takes the child out of the bot from its header: no bot, no inheritance.
