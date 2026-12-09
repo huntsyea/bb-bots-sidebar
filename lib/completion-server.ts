@@ -2,7 +2,7 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { BotStore } from "./bot-store";
 import { conversationRoots, orderConversations } from "./conversation-order";
 import {
-  decideCompletion, descendantIds, hiddenCompletedIds, normalizeCompletionSettings,
+  decideCompletion, descendantIds, hiddenCompletedIds, isCompleted, normalizeCompletionSettings,
   type CompletionRecord, type CompletionSettings, type CompletionThread,
 } from "./completion";
 
@@ -129,7 +129,8 @@ export function createCompletion(bb: BbPluginApi, store: BotStore, publish: () =
         const now = Date.now();
         const current = records();
         const completed: string[] = [];
-        const candidates: string[] = [];
+        const candidates: { threadId: string; botId: string }[] = [];
+        const mains = new Set<string>();
         // A running BB workflow keeps the conversation that started it open.
         const view = (thread: SdkThread) => { const row = toCompletionThread(thread); return workflowOwners.has(row.id) ? { ...row, busy: true } : row; };
         for (const [botId, list] of byBot) {
@@ -137,18 +138,33 @@ export function createCompletion(bb: BbPluginApi, store: BotStore, publish: () =
           if (!bot) continue;
           const threads = list.map(view);
           const mainId = mainConversationId(threads, bot.threadOrder, current);
+          if (mainId) mains.add(mainId);
           const decision = decideCompletion({ threads, records: current, mainId, now, settings });
           completed.push(...decision.complete);
-          candidates.push(...decision.archive);
+          candidates.push(...decision.archive.map((threadId) => ({ threadId, botId })));
         }
         if (completed.length) { markCompleted(completed, now); publish(); }
         // One bot's decision only sees its own conversations, but native archive
-        // cascades the whole subtree, including children that belong to another bot
-        // or to none. Skip a candidate while any descendant is pinned, working, or
-        // waiting for input, whoever owns it.
+        // cascades the whole subtree, hidden rows and other bots' children included.
+        // A conversation may only be archived when every descendant would itself be
+        // archivable: no bot's main, not pinned, working, or waiting for input, and
+        // either completed or completed by its own bot's decision in this pass.
+        // Anything else (an unowned or detached unfinished child) keeps the subtree
+        // in place and is retried on the next pass.
         const entire = listing.all.map(view);
-        const unsafe = new Set(entire.filter((thread) => thread.pinned || thread.busy).map((thread) => thread.id));
-        const archived = candidates.filter((threadId) => descendantIds(entire, threadId).every((childId) => !unsafe.has(childId)));
+        const byId = new Map(entire.map((thread) => [thread.id, thread]));
+        const ownersAll = ownersByThread(listing.all, store.owner, store.detached);
+        const marked = new Set(completed);
+        const settled = records();
+        const archivable = (threadId: string, botId: string) => {
+          const thread = byId.get(threadId);
+          if (!thread || thread.pinned || thread.busy || mains.has(threadId)) return false;
+          if (isCompleted(settled.get(threadId), thread)) return true;
+          return marked.has(threadId) && ownersAll.get(threadId) === botId;
+        };
+        const archived = candidates
+          .filter(({ threadId, botId }) => descendantIds(entire, threadId).every((childId) => archivable(childId, botId)))
+          .map(({ threadId }) => threadId);
         for (const threadId of archived) {
           try { await bb.sdk.threads.archive({ threadId }); }
           catch (error) { bb.log.warn(`Could not auto-archive ${threadId}: ${error instanceof Error ? error.message : String(error)}`); }

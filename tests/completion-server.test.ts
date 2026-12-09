@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 import { backend, PERSONAL_ID, request } from "./backend-fixture";
+import type { BotMetadata } from "../contract";
 
 const DAY = 24 * 60 * 60 * 1000;
 const instances: Awaited<ReturnType<typeof backend>>[] = [];
@@ -49,6 +50,31 @@ describe("automatic completion", () => {
     await host.harness.behavior.runSchedule("auto-complete");
     expect(archived).not.toContain(root);
     expect(host.threads.get("hidden-child")!.archivedAt).toBeNull();
+  });
+
+  it.each([
+    ["another bot's main conversation", async (host: Awaited<ReturnType<typeof backend>>, other: BotMetadata) => host.store.bind("child", other.id)],
+    ["an incomplete child set to No bot", async (host: Awaited<ReturnType<typeof backend>>) => { await host.harness.behavior.callRpc("conversation_set_bot", { threadId: "child", botId: null }); }],
+  ])("never auto-archives a conversation whose cascade would take %s", async (_, bindChild) => {
+    const host = await backend(); instances.push(host);
+    const owner = await host.create("Owner");
+    const other = await host.create("Other", []);
+    const old = Date.now() - 4 * DAY;
+    const created = async () => ((await host.harness.behavior.callRpc("conversation_create", { botId: owner.id, request: request(PERSONAL_ID) })) as { threadId: string }).threadId;
+    const root = await created();
+    const main = await created();
+    for (const [index, id] of [root, main].entries()) host.threads.set(id, { ...host.threads.get(id)!, createdAt: old + index, updatedAt: old + index, latestAttentionAt: old + index });
+    // Native archive would take this child with its parent; it is not archivable itself.
+    host.threads.set("child", makeThreadResponse({ id: "child", projectId: PERSONAL_ID, parentThreadId: root, createdAt: old, updatedAt: old, latestAttentionAt: old }));
+    await bindChild(host, other);
+    const archived: string[] = [];
+    host.harness.inspection.sdk.stub("threads.archive", async ({ threadId }: { threadId: string }) => {
+      archived.push(threadId); const row = host.threads.get(threadId)!; host.threads.set(threadId, { ...row, archivedAt: Date.now() }); return row;
+    });
+    await host.harness.behavior.setSettings({ autoComplete: true, autoArchive: true, autoArchiveAfterDays: 0 });
+    await host.harness.behavior.runSchedule("auto-complete");
+    expect(archived).not.toContain(root);
+    expect(host.threads.get("child")!.archivedAt).toBeNull();
   });
 
   it("never completes or archives a conversation the user set to No bot", async () => {
