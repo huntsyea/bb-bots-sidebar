@@ -353,13 +353,17 @@
   .sidebar-tab { transition: none; }
 }
 
-/* ── Compact layout (BBP-88) ─────────────────────────────────────────────
-   Phone widths and coarse pointers only: app.tsx sets data-compact from
-   COMPACT_LAYOUT_QUERY, so none of these rules reach the desktop layout.
-   Every control is at least 40px (bb's own mobile rows are 40px; its header
-   buttons are 36px). Type follows bb's 15px mobile thread rows. */
+/* ── Compact layout and touch targets (BBP-88) ──────────────────────────
+   Two attributes, both set by app.tsx and absent on mouse-only desktops, so
+   none of these rules reach the desktop layout:
+   - data-compact (COMPACT_LAYOUT_QUERY: phone widths, coarse primary pointer)
+     switches the layout: folded bar, drawer fill, wrapped subtitles, 15px type.
+   - data-touch-targets (TOUCH_TARGET_QUERY: also any-pointer coarse, so hybrid
+     touch laptops) makes every control at least 40px (bb's own mobile rows are
+     40px; its header buttons are 36px). Portaled menus carry it themselves. */
 /* Folded: one bar. Open: the panel takes the drawer and its list is the only
-   scroll container, so bb's thread list waits below the fold until it closes. */
+   scroll container, so bb's thread list waits below the fold until it closes.
+   Never hide a list that already shows bots (the full Bots provider). */
 [data-bots-sidebar-mode-tabs][data-bots-panel-fill="true"] {
   display: flex;
   flex: 1 1 0%;
@@ -372,10 +376,10 @@
   flex-direction: column;
   min-height: 0;
 }
-[data-bots-sidebar-mode-tabs][data-bots-panel-fill="true"] + [data-sidebar="content"] { display: none; }
+[data-bots-sidebar-mode-tabs][data-bots-panel-fill="true"] + [data-sidebar="content"]:not(:has(.bots-sidebar:not(.bots-sidebar-panel))) { display: none; }
 
-.bots-sidebar[data-compact="true"] .bots-panel-toggle,
-.bots-sidebar[data-compact="true"] .bots-create {
+.bots-sidebar[data-touch-targets="true"] .bots-panel-toggle,
+.bots-sidebar[data-touch-targets="true"] [aria-label="Create…"] {
   min-width: 40px;
   min-height: 40px;
 }
@@ -421,9 +425,10 @@
 .bots-activity-part[data-state="unread"] .bots-activity-dot { color: var(--success); }
 
 /* Bot rows: room for a 30px avatar plus a two-line subtitle, and two 40px
-   buttons side by side (+ then count/chevron) that cannot be mistaken. */
-.bots-sidebar[data-compact="true"] .project-row { min-height: 52px; }
-.bots-sidebar[data-compact="true"] .project-row > button:first-child { min-height: 40px; }
+   buttons side by side (+ then count/chevron) that cannot be mistaken. A finger
+   cannot hover, so + stays visible wherever targets are touch-sized. */
+.bots-sidebar[data-touch-targets="true"] .project-row { min-height: 52px; }
+.bots-sidebar[data-touch-targets="true"] .project-row > button:first-child { min-height: 40px; }
 .bots-sidebar[data-compact="true"] .project-row .text-\[12px\] { font-size: 15px; }
 .bots-sidebar[data-compact="true"] .bot-subtitle {
   display: -webkit-box;
@@ -435,42 +440,50 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-.bots-sidebar[data-compact="true"]:not([data-conversation-dragging="true"]) .bot-new-conversation {
+.bots-sidebar[data-touch-targets="true"]:not([data-conversation-dragging="true"]) .bot-new-conversation {
   opacity: 1;
   pointer-events: auto;
 }
-.bots-sidebar[data-compact="true"] .bot-new-conversation,
-.bots-sidebar[data-compact="true"] .conversation-disclosure,
-.bots-sidebar[data-compact="true"] .conversation-complete,
-.bots-sidebar[data-compact="true"] .conversation-archive {
+.bots-sidebar[data-touch-targets="true"] .bot-new-conversation,
+.bots-sidebar[data-touch-targets="true"] .conversation-disclosure,
+.bots-sidebar[data-touch-targets="true"] .conversation-complete,
+.bots-sidebar[data-touch-targets="true"] .conversation-archive {
   min-width: 40px;
   min-height: 40px;
 }
-.bots-sidebar[data-compact="true"] .conversation-disclosure { margin-left: 0; justify-content: center; }
+.bots-sidebar[data-touch-targets="true"] .conversation-disclosure { margin-left: 0; justify-content: center; }
 .bots-sidebar[data-compact="true"] .conversation-disclosure .text-\[9px\] { font-size: 11px; }
 
-/* Conversation rows: full-height rows and a 40px disclosure. The inline
-   complete/archive pair leaves the row (long-press opens the same menu with
-   Mark complete and Archive); a completed row keeps its box to undo in one tap. */
-.bots-sidebar[data-compact="true"] .thread-row,
-.bots-sidebar[data-compact="true"] .recent-row { min-height: 40px; font-size: 15px; }
-.bots-sidebar[data-compact="true"] :is(.thread-row, .recent-row) > a { align-self: stretch; min-height: 40px; }
+/* Conversation rows: full-height rows and a 40px disclosure. On phones the
+   inline complete/archive pair leaves the row (long-press opens the same menu
+   with Mark complete and Archive); a completed row keeps its box to undo in one
+   tap. Hybrid laptops keep the hover pair, sized for a finger. */
+.bots-sidebar[data-touch-targets="true"] .thread-row,
+.bots-sidebar[data-touch-targets="true"] .recent-row { min-height: 40px; }
+.bots-sidebar[data-compact="true"] :is(.thread-row, .recent-row) { font-size: 15px; }
+.bots-sidebar[data-touch-targets="true"] :is(.thread-row, .recent-row) > a { align-self: stretch; min-height: 40px; }
 .bots-sidebar[data-compact="true"] .thread-row > .conversation-actions { display: none; }
 .bots-sidebar[data-compact="true"] .thread-row[data-completed="true"] > .conversation-actions { display: flex; }
 .bots-sidebar[data-compact="true"] .thread-row > .conversation-actions .conversation-archive { display: none; }
 
-.bots-sidebar[data-compact="true"] .completed-toggle,
-.bots-sidebar[data-compact="true"] .bots-hidden-toggle {
+.bots-sidebar[data-touch-targets="true"] .completed-toggle,
+.bots-sidebar[data-touch-targets="true"] .bots-hidden-toggle {
   min-width: 40px;
   height: auto;
   min-height: 40px;
-  font-size: 12px;
 }
-.bots-sidebar[data-compact="true"] form :is(input, button),
-.bots-sidebar[data-compact="true"] .recent-section button {
+.bots-sidebar[data-compact="true"] :is(.completed-toggle, .bots-hidden-toggle) { font-size: 12px; }
+.bots-sidebar[data-touch-targets="true"] form :is(input, button),
+.bots-sidebar[data-touch-targets="true"] .recent-section button {
   min-height: 40px;
 }
-.bots-sidebar[data-compact="true"] .recent-section button[aria-label] { min-width: 40px; }
+.bots-sidebar[data-touch-targets="true"] .recent-section button[aria-label] { min-width: 40px; }
+/* Create… and the bot/section menus portal outside the sidebar. */
+[data-touch-targets="true"] .bot-menu-item {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+}
 @media (prefers-reduced-motion: reduce) {
   .bots-activity-dot { animation: none !important; }
 }

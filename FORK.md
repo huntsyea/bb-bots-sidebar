@@ -25,8 +25,12 @@ bb's list (moving the host inside it) was rejected because bb windows that
 list and its sticky headers; extra content above them would offset both.
 
 Gating: `COMPACT_LAYOUT_QUERY` (`(max-width: 767.98px), (pointer: coarse)`, the
-same rule as bb's `isCompactViewport`) sets `data-compact`; every new CSS rule
-keys on it or on `data-bots-panel-fill`. On desktop the markup is identical
+same rule as bb's `isCompactViewport`) sets `data-compact` and switches the
+layout. `TOUCH_TARGET_QUERY` (`(max-width: 767.98px), (any-pointer: coarse)`)
+sets `data-touch-targets` for 40px sizing, so a hybrid touch laptop (fine
+primary pointer, coarse any-pointer) keeps the desktop layout with
+finger-sized controls. Every new CSS rule keys on one of those attributes or on
+`data-bots-panel-fill`. On desktop the markup is identical
 (snapshot captured from main before any change), and the live 1280×800 preview
 matched main on every panel element's box, font, colours and spacing.
 
@@ -46,16 +50,25 @@ Measured in the live shell at 390×844 with the candidate bundle swapped in
 | Vertical scroll containers with a bot unfolded | 2 (panel at 45vh + thread list) | 1 |
 | Panel targets under 40px | 18 folded / 25 open | 0 / 0 |
 
-Tests: `tests/mobile-layout.test.tsx` (9) covers the media query, the desktop
+Review fixes (Codex NO-GO on `9314759`, thr_e2se6wrjfp):
+
+| Finding | Fix |
+|---|---|
+| High: blank sidebar after switching to the full Bots provider while the compact panel was open (fill attribute kept, list hidden) | `fill` now requires the panel to be rendered (`host`, no full Bots list, compact, open); the effect clears the attribute on unmount and on every change; the CSS hide rule also skips any list containing `.bots-sidebar`. |
+| Medium: hybrid touch laptops kept small controls | `TOUCH_TARGET_QUERY` with `any-pointer: coarse` drives `data-touch-targets`; size rules moved to it, layout rules stay on `data-compact`. |
+| Medium: portaled menus under 40px | `TouchTargetsContext` gives the Create… dropdown and the bot/section context menus `data-touch-targets`; their items are 40px on touch only. BB's native conversation menu is its own bottom sheet on mobile (about 38px rows) and is not ours to style. |
+| Medium: tests did not drive transitions | The matchMedia double fires `change` events; tests cover compact→desktop→compact resizes, undocking a hybrid laptop, the provider switch, a stale fill attribute, unmount, menu sizes, and the long-press menu actually completing and archiving the pressed row. |
+
+Tests: `tests/mobile-layout.test.tsx` (16) covers the media query, the desktop
 snapshot and shared preference, the folded bar and its summary, the
 drawer-filling single scroller, the separate compact preference, 40px targets
 (bar, Create…, +, bot and conversation disclosures, completed toggle, complete
-box, rows and row links), the dropped inline pair, and wrapped subtitles. It
-stubs its own `localStorage`, so it also passes without
+box, rows and row links), the dropped inline pair, wrapped subtitles, and the
+review transitions above. It stubs its own `localStorage`, so it also passes without
 `--no-experimental-webstorage`.
 
-Baselines on this host (Node v26.7.0): `npm test` passes 624/624 at main and
-633/633 here; bare `npx vitest run` fails the same 43 localStorage tests at main
+Baselines on this host (Node v26.7.0): `npm test` passes 624/624 at main,
+633/633 at `9314759` and 640/640 with the review fixes; bare `npx vitest run` fails the same 43 localStorage tests at main
 and here. `bb plugin types --check` (the last step of `npm run check`) fails at
 main and here with identical output, because the host now runs bb 0.52.0 /
 SDK 0.6.255 against the fork's 0.6.216 pin. Repinning is a separate SDK task.
@@ -186,7 +199,7 @@ No user-visible behaviour changed in this upgrade.
 | Bots is a collapsible panel above the thread list instead of a Threads / Bots tab pair (live since 2026-12-03, recorded in BBP-76). | `app.tsx`, `components/sidebar-mode-tabs.tsx`, `tests/sidebar-bots-panel.test.tsx` |
 | Full-page bot editor (BBP-76). Edit and Create open a page at `/plugins/bots-sidebar/bots/<botId>[/<section>]` or `bots/new` instead of a modal, and Settings has a Bots section that lists bots and links there. One scrolling form: Identity, Instructions, Memory, Projects, New conversations, Advanced, Delete. Unsaved drafts stay in sessionStorage; a bot changed elsewhere is rebased per field and conflicts are shown. Frontend only: no RPC, schema or storage change. Creating a bot lands on its page rather than opening its first conversation. | `components/bots-page.tsx`, `lib/bot-draft.ts`, `lib/bots-page.ts`, `hooks/use-bot-data.ts`, `components/launch-preset-editor.tsx`, `components/ui/settings-section.tsx`, `components/ui/icon.tsx` (both vendored from bb's plugin registry, desktop-v0.51.0) |
 | Tests run with `--no-experimental-webstorage`, so Node 26's global `localStorage` does not shadow jsdom's. | `package.json`, `tests/setup.ts` |
-| Compact (phone / coarse-pointer) layout for the Bots panel (BBP-88): a folded one-row summary bar by default, a drawer-filling list with one scroll container when open, 40px targets, wrapped subtitles, and no inline complete/archive on unfinished conversation rows. Desktop is unchanged. See the BBP-88 section below. | `hooks/use-compact-layout.ts`, `components/bots-activity-summary.tsx`, `app.tsx`, `style.css`, `tests/mobile-layout.test.tsx` |
+| Compact (phone / coarse-pointer) layout for the Bots panel (BBP-88): a folded one-row summary bar by default, a drawer-filling list with one scroll container when open, 40px targets (also on hybrid touch laptops and in portaled menus), wrapped subtitles, and no inline complete/archive on unfinished conversation rows. Desktop with a mouse is unchanged. See the BBP-88 section below. | `hooks/use-compact-layout.ts`, `components/bots-activity-summary.tsx`, `app.tsx`, `style.css`, `tests/mobile-layout.test.tsx` |
 
 Keep the plugin id `bots-sidebar` and the KV key `sidebar:code-provider`. Changing either loses stored state.
 

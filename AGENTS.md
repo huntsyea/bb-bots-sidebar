@@ -294,17 +294,27 @@ or reintroduce hover toolbars when making unrelated changes.
 - Compact layout (BBP-88): phone widths and coarse pointers only, from
   `COMPACT_LAYOUT_QUERY` in `hooks/use-compact-layout.ts` (bb's own
   `isCompactViewport` definition), which sets `data-compact` on `.bots-sidebar`.
-  Every compact rule in style.css keys on that attribute or the panel host's
-  `data-bots-panel-fill`; desktop markup and layout stay byte-for-byte the same
-  (`tests/mobile-layout.test.tsx` snapshots it). The panel starts folded to one
+  Touch sizing is separate: `TOUCH_TARGET_QUERY` adds `any-pointer: coarse`, so
+  hybrid touch laptops keep the desktop layout but set `data-touch-targets`.
+  Compact implies touch targets; mouse-only desktops set neither attribute.
+  Every compact rule in style.css keys on one of those attributes or the panel
+  host's `data-bots-panel-fill`; desktop markup and layout stay byte-for-byte the
+  same (`tests/mobile-layout.test.tsx` snapshots it). Both queries follow resizes
+  and pointer changes live. The panel starts folded to one
   full-width bar (chevron, BOTS, bot count, and "N waiting · N working · N unread"
   while folded) and remembers that choice under `bots:panel-open-compact`, apart
   from desktop's `bots:panel-open`. Open, it has no 45vh cap: it fills the drawer
   and hides bb's thread list until it is folded again, so the drawer has exactly
-  one scroll container. Never nest a second scroller there or move the host into
-  bb's windowed thread list. Every control is at least 40px; bot rows show + and
-  the count/chevron side by side at 40px each, and subtitles wrap to two lines.
-  Conversation rows drop the inline complete/archive pair (long-press opens the
+  one scroll container. Fill only while the panel actually renders: the full
+  Bots provider (Settings → Appearance), unmounting, or leaving compact clears
+  the attribute, and the CSS never hides a list that contains `.bots-sidebar`.
+  Never nest a second scroller there or move the host into
+  bb's windowed thread list. With touch targets every control is at least 40px;
+  bot rows show + and the count/chevron side by side at 40px each. Portaled
+  menus (Create…, bot and section menus) get `data-touch-targets` from
+  `TouchTargetsContext` and 40px items; BB's native conversation menu is its own
+  bottom sheet on mobile. On compact only, subtitles wrap to two lines and
+  conversation rows drop the inline complete/archive pair (long-press opens the
   same menu with Mark complete and Archive); a completed row keeps its 40px box.
   Mobile type follows bb's 15px thread rows.
 - Before reloading, run `npm run typecheck`, `npm test`, and `bb plugin build`.

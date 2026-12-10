@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 
 /**
  * Phone-width viewports and coarse pointers: the same definition bb uses for
@@ -7,20 +7,41 @@ import { useEffect, useState } from "react";
  */
 export const COMPACT_LAYOUT_QUERY = "(max-width: 767.98px), (pointer: coarse)";
 
-function matches(): boolean {
-  try { return typeof window !== "undefined" && window.matchMedia?.(COMPACT_LAYOUT_QUERY)?.matches === true; } catch { return false; }
+/**
+ * Where controls need 40px touch targets: the compact layout plus any device
+ * with a touch screen, including hybrid laptops whose primary pointer is a fine
+ * trackpad (`pointer: fine`) but which also report `any-pointer: coarse`. Those
+ * keep the desktop layout with larger targets; mouse-only desktops match neither.
+ */
+export const TOUCH_TARGET_QUERY = "(max-width: 767.98px), (any-pointer: coarse)";
+
+function matches(query: string): boolean {
+  try { return typeof window !== "undefined" && window.matchMedia?.(query)?.matches === true; } catch { return false; }
 }
 
-export function useCompactLayout(): boolean {
-  const [compact, setCompact] = useState(matches);
+/** Follows a media query, including later resizes, rotations and pointer changes. */
+export function useMediaQuery(query: string): boolean {
+  const [matched, setMatched] = useState(() => matches(query));
   useEffect(() => {
-    let query: MediaQueryList | undefined;
-    try { query = window.matchMedia?.(COMPACT_LAYOUT_QUERY); } catch { return; }
-    if (!query) return;
-    const update = () => setCompact(query!.matches);
+    let list: MediaQueryList | undefined;
+    try { list = window.matchMedia?.(query); } catch { return; }
+    if (!list) return;
+    const update = () => setMatched(list!.matches);
     update();
-    query.addEventListener?.("change", update);
-    return () => query!.removeEventListener?.("change", update);
-  }, []);
-  return compact;
+    list.addEventListener?.("change", update);
+    return () => list!.removeEventListener?.("change", update);
+  }, [query]);
+  return matched;
+}
+
+export function useCompactLayout(): boolean { return useMediaQuery(COMPACT_LAYOUT_QUERY); }
+export function useTouchTargets(): boolean { return useMediaQuery(TOUCH_TARGET_QUERY); }
+
+/**
+ * Menus portal outside `.bots-sidebar`, so they cannot inherit its
+ * `data-touch-targets`; the sidebar provides it here for their Content.
+ */
+export const TouchTargetsContext = createContext(false);
+export function useTouchTargetsAttribute(): { "data-touch-targets"?: "true" } {
+  return useContext(TouchTargetsContext) ? { "data-touch-targets": "true" } : {};
 }
