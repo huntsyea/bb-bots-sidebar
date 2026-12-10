@@ -67,7 +67,7 @@ describe("new conversation in worktree", () => {
   it.each(["project", "worktree"])("opens %s directly in the main conversation's linked work project", async (kind) => {
     const slot = await mount({
       bots: [{ ...bot, linkedProjectIds: ["project", "second"] }],
-      rows: [thread("main", 100, { projectId: "second", host: { id: "remote", name: "Remote" } })],
+      rows: [thread("main", 100, { projectId: "second", host: { id: "remote", name: "Remote", experimental_icon: "machine:laptop:apple" } })],
     });
     fireEvent.contextMenu(slot.getByText("Test bot"));
     fireEvent.click(await slot.findByRole("menuitem", { name: `New conversation in ${kind}…` }));
@@ -84,7 +84,7 @@ describe("new conversation in worktree", () => {
 
   it("seeds a fresh worktree on the clicked conversation machine and never reuses its environment", async () => {
     const slot = await mount({
-      rows: [thread("main", 100), thread("0", 90, { host: { id: "remote", name: "Remote" }, environment: { id: "env-existing", name: null, branchName: "feature", providerId: null, path: "/workspace", isWorktree: true, workspaceDisplayKind: "managed-worktree" } })],
+      rows: [thread("main", 100), thread("0", 90, { host: { id: "remote", name: "Remote", experimental_icon: "machine:laptop:apple" }, environment: { id: "env-existing", name: null, branchName: "feature", providerId: null, path: "/workspace", isWorktree: true, workspaceDisplayKind: "managed-worktree" } })],
     });
     fireEvent.contextMenu(slot.getByText("Conversation 0"));
     fireEvent.click(await slot.findByRole("menuitem", { name: "New conversation in worktree…" }));
@@ -100,7 +100,7 @@ describe("new conversation in worktree", () => {
   it("seeds the bot action from the main conversation machine, then the bot host", async () => {
     const slot = await mount({
       bots: [{ ...bot, hostId: "host" }],
-      rows: [thread("main", 100, { host: { id: "main-host", name: "Main" } })],
+      rows: [thread("main", 100, { host: { id: "main-host", name: "Main", experimental_icon: "machine:laptop:apple" } })],
       bindings: [{ botId: bot.id, threadId: "main" }],
     });
     fireEvent.contextMenu(slot.getByText("Test bot"));
@@ -125,7 +125,7 @@ describe("new conversation in worktree", () => {
   it("opens the composer directly from a personal/legacy row using a valid work project and the row's machine", async () => {
     const slot = await mount({
       bots: [{ ...bot, legacyHomeProjectId: "legacy-project" }],
-      rows: [thread("main", 100), thread("personal-topic", 99, { projectId: personalProjectId, host: { id: "origin-host", name: "Origin" } })],
+      rows: [thread("main", 100), thread("personal-topic", 99, { projectId: personalProjectId, host: { id: "origin-host", name: "Origin", experimental_icon: "machine:laptop:apple" } })],
       bindings: [{ botId: bot.id, threadId: "main" }, { botId: bot.id, threadId: "personal-topic" }],
     });
     fireEvent.contextMenu(slot.getByText("Conversation personal-topic"));
@@ -139,7 +139,7 @@ describe("new conversation in worktree", () => {
 
   it("forwards the user's composer override and keeps projectless chat drafts on :new", async () => {
     const slot = await mount({
-      rows: [thread("main", 100), thread("0", 90, { host: { id: "remote", name: "Remote" } })],
+      rows: [thread("main", 100), thread("0", 90, { host: { id: "remote", name: "Remote", experimental_icon: "machine:laptop:apple" } })],
     });
     fireEvent.contextMenu(slot.getByText("Conversation 0"));
     fireEvent.click(await slot.findByRole("menuitem", { name: "New conversation in worktree…" }));

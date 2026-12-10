@@ -72,7 +72,7 @@ it("keeps mouse button gestures out of native row dragging without blocking touc
 });
 
 it.each(["plus", "menu"])("defaults the %s action to an owned project on the bot's configured machine", async (action) => {
-  const { slot, plus } = await mount({ bots: [{ ...bot, linkedProjectIds: ["project", "owned"] }], owners: [{ botId: bot.id, projectId: "owned" }], rows: [thread("main", 100, { host: { id: "remote", name: "Main machine" } })] });
+  const { slot, plus } = await mount({ bots: [{ ...bot, linkedProjectIds: ["project", "owned"] }], owners: [{ botId: bot.id, projectId: "owned" }], rows: [thread("main", 100, { host: { id: "remote", name: "Main machine", experimental_icon: "machine:laptop:apple" } })] });
   if (action === "plus") fireEvent.click(plus());
   else { fireEvent.contextMenu(slot.getByText("Test bot")); fireEvent.click(await slot.findByRole("menuitem", { name: "New conversation…" })); }
   await slot.findByRole("dialog", { name: "New conversation in project" });

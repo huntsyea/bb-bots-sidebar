@@ -10,9 +10,9 @@ import {
 } from "../lib/worktree-launch";
 
 const workProjects = [{ id: "project" }, { id: "second" }, { id: "unrelated" }];
-const remote = thread("topic", 10, { host: { id: "remote", name: "Remote" } });
-const mainRemote = thread("main", 100, { host: { id: "main-host", name: "Main" } });
-const personal = thread("personal-topic", 9, { projectId: personalProjectId, host: { id: "origin-host", name: "Origin" } });
+const remote = thread("topic", 10, { host: { id: "remote", name: "Remote", experimental_icon: "machine:laptop:apple" } });
+const mainRemote = thread("main", 100, { host: { id: "main-host", name: "Main", experimental_icon: "machine:laptop:apple" } });
+const personal = thread("personal-topic", 9, { projectId: personalProjectId, host: { id: "origin-host", name: "Origin", experimental_icon: "machine:laptop:apple" } });
 
 describe("owned-project defaults", () => {
   const context = { bot: { ...bot, linkedProjectIds: ["second", "project"] }, projects: workProjects, personalProjectId };

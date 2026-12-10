@@ -14,8 +14,8 @@ export function thread(id: string, updatedAt: number, overrides: Partial<PluginS
     activity: { workflows: 0, backgroundAgents: 0, backgroundCommands: 0, planMode: 0 },
     indicator: "none", indicatorLabel: null, isUnread: false, isPinned: false, isArchived: false,
     environment: { id: "env-existing", name: null, branchName: "feature", providerId: null, path: "/workspace", isWorktree: true, workspaceDisplayKind: "managed-worktree" },
-    parentNotifications: "auto", experimental_statusChangedAt: updatedAt,
-    host: { id: "host", name: "Local" }, createdAt: updatedAt, updatedAt, lastReadAt: updatedAt, latestAttentionAt: updatedAt,
+    parentNotifications: "auto", experimental_statusChangedAt: updatedAt, experimental_workEnvironmentIds: [],
+    host: { id: "host", name: "Local", experimental_icon: "machine:laptop:apple" }, createdAt: updatedAt, updatedAt, lastReadAt: updatedAt, latestAttentionAt: updatedAt,
     ...overrides,
   };
 }
