@@ -12,6 +12,7 @@ for (const key of ["TMPDIR", "TMP", "TEMP"]) process.env[key] = testTempRoot;
 export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL(".", import.meta.url)) }, dedupe: ["react", "react-dom"] },
   test: {
+    globalSetup: ["@get-bb/plugin-sdk/testing/vitest-global-setup"],
     setupFiles: ["tests/setup.ts"],
     include: ["tests/**/*.test.ts", "tests/**/*.test.tsx"], restoreMocks: true,
     // The SDK harness uses durable SQLite and filesystem exports. Bound parallel
