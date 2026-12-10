@@ -291,6 +291,22 @@ or reintroduce hover toolbars when making unrelated changes.
 - Chats is a collapsible, vertically resizable bottom section. Keep its size and
   collapsed state per client; the hidden-bot toggle belongs below the bot list,
   not in the Bots heading. Do not reintroduce the per-row activity dates.
+- Compact layout (BBP-88): phone widths and coarse pointers only, from
+  `COMPACT_LAYOUT_QUERY` in `hooks/use-compact-layout.ts` (bb's own
+  `isCompactViewport` definition), which sets `data-compact` on `.bots-sidebar`.
+  Every compact rule in style.css keys on that attribute or the panel host's
+  `data-bots-panel-fill`; desktop markup and layout stay byte-for-byte the same
+  (`tests/mobile-layout.test.tsx` snapshots it). The panel starts folded to one
+  full-width bar (chevron, BOTS, bot count, and "N waiting · N working · N unread"
+  while folded) and remembers that choice under `bots:panel-open-compact`, apart
+  from desktop's `bots:panel-open`. Open, it has no 45vh cap: it fills the drawer
+  and hides bb's thread list until it is folded again, so the drawer has exactly
+  one scroll container. Never nest a second scroller there or move the host into
+  bb's windowed thread list. Every control is at least 40px; bot rows show + and
+  the count/chevron side by side at 40px each, and subtitles wrap to two lines.
+  Conversation rows drop the inline complete/archive pair (long-press opens the
+  same menu with Mark complete and Archive); a completed row keeps its 40px box.
+  Mobile type follows bb's 15px thread rows.
 - Before reloading, run `npm run typecheck`, `npm test`, and `bb plugin build`.
   `tests/sidebar-ux.test.tsx` protects the approved interactions, not just markup.
   For visual changes also check the live UI on hover, menu open, and edit open.

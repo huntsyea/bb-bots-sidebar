@@ -7,6 +7,59 @@ The `upstream` remote is fetch-only (push is disabled).
 - **Base:** upstream `v1.1.0` (`f239974`, BBP-90; previously `v1.0.0`)
 - **Installed in BB from:** this directory (`bb plugin install <path>`)
 
+## Compact mobile layout (BBP-88) — 2026-12-10
+
+Built on `sync/BBP-88` from main `1353e48`. Frontend only: no RPC, schema,
+stored-data or plugin-identity change. The only new client keys are the
+per-browser `bots:panel-open-compact` preference and the host's transient
+`data-bots-panel-fill` attribute.
+
+Pattern: a **collapsed summary bar**, not an avatar strip. Folded, the Bots
+panel is one 40px row (chevron, BOTS, bot count, "1 waiting · 2 working ·
+1 unread"). Open, it fills the drawer and bb's thread list is hidden until it
+folds, so the drawer always has one vertical scroll container. The avatar strip
+was rejected: it drops the conversation trees, subtitles and owned projects,
+moves every row action into a long-press, adds a horizontal scroller, and
+would rewrite most of the AGENTS.md row contract. Sharing one scroller with
+bb's list (moving the host inside it) was rejected because bb windows that
+list and its sticky headers; extra content above them would offset both.
+
+Gating: `COMPACT_LAYOUT_QUERY` (`(max-width: 767.98px), (pointer: coarse)`, the
+same rule as bb's `isCompactViewport`) sets `data-compact`; every new CSS rule
+keys on it or on `data-bots-panel-fill`. On desktop the markup is identical
+(snapshot captured from main before any change), and the live 1280×800 preview
+matched main on every panel element's box, font, colours and spacing.
+
+Contract differences on compact only (also in AGENTS.md): folded by default and
+drawer-filling when open; + always visible; 40px targets; subtitles wrap to two
+lines; unfinished conversation rows drop the inline complete/archive pair (the
+long-press menu has Mark complete and Archive), while a completed row keeps its
+box for one-tap undo.
+
+Measured in the live shell at 390×844 with the candidate bundle swapped in
+(writes blocked):
+
+| | main | candidate |
+|---|---|---|
+| Bots panel, folded | 329px (always open) | 57px |
+| Thread list height | 416px (356px with a bot unfolded) | 688px folded; hidden while Bots fill the drawer |
+| Vertical scroll containers with a bot unfolded | 2 (panel at 45vh + thread list) | 1 |
+| Panel targets under 40px | 18 folded / 25 open | 0 / 0 |
+
+Tests: `tests/mobile-layout.test.tsx` (9) covers the media query, the desktop
+snapshot and shared preference, the folded bar and its summary, the
+drawer-filling single scroller, the separate compact preference, 40px targets
+(bar, Create…, +, bot and conversation disclosures, completed toggle, complete
+box, rows and row links), the dropped inline pair, and wrapped subtitles. It
+stubs its own `localStorage`, so it also passes without
+`--no-experimental-webstorage`.
+
+Baselines on this host (Node v26.7.0): `npm test` passes 624/624 at main and
+633/633 here; bare `npx vitest run` fails the same 43 localStorage tests at main
+and here. `bb plugin types --check` (the last step of `npm run check`) fails at
+main and here with identical output, because the host now runs bb 0.52.0 /
+SDK 0.6.255 against the fork's 0.6.216 pin. Repinning is a separate SDK task.
+
 ## Upstream 1.1.0 merge (BBP-90) — 2026-12-09
 
 Merged `upstream/main` (`f239974`, release 1.1.0) into `sync/BBP-90` with a real
@@ -133,6 +186,7 @@ No user-visible behaviour changed in this upgrade.
 | Bots is a collapsible panel above the thread list instead of a Threads / Bots tab pair (live since 2026-12-03, recorded in BBP-76). | `app.tsx`, `components/sidebar-mode-tabs.tsx`, `tests/sidebar-bots-panel.test.tsx` |
 | Full-page bot editor (BBP-76). Edit and Create open a page at `/plugins/bots-sidebar/bots/<botId>[/<section>]` or `bots/new` instead of a modal, and Settings has a Bots section that lists bots and links there. One scrolling form: Identity, Instructions, Memory, Projects, New conversations, Advanced, Delete. Unsaved drafts stay in sessionStorage; a bot changed elsewhere is rebased per field and conflicts are shown. Frontend only: no RPC, schema or storage change. Creating a bot lands on its page rather than opening its first conversation. | `components/bots-page.tsx`, `lib/bot-draft.ts`, `lib/bots-page.ts`, `hooks/use-bot-data.ts`, `components/launch-preset-editor.tsx`, `components/ui/settings-section.tsx`, `components/ui/icon.tsx` (both vendored from bb's plugin registry, desktop-v0.51.0) |
 | Tests run with `--no-experimental-webstorage`, so Node 26's global `localStorage` does not shadow jsdom's. | `package.json`, `tests/setup.ts` |
+| Compact (phone / coarse-pointer) layout for the Bots panel (BBP-88): a folded one-row summary bar by default, a drawer-filling list with one scroll container when open, 40px targets, wrapped subtitles, and no inline complete/archive on unfinished conversation rows. Desktop is unchanged. See the BBP-88 section below. | `hooks/use-compact-layout.ts`, `components/bots-activity-summary.tsx`, `app.tsx`, `style.css`, `tests/mobile-layout.test.tsx` |
 
 Keep the plugin id `bots-sidebar` and the KV key `sidebar:code-provider`. Changing either loses stored state.
 

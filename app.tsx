@@ -54,6 +54,8 @@ import { conversationLaunchProjectId, ownedConversationProjectId, projectLaunchE
 import { SidebarBotIcon } from "./components/sidebar-bot-icon";
 import { useBotData, type ProjectOption } from "./hooks/use-bot-data";
 import { BotsPage, BotsPageSidebar, BotsSettingsSection, useBotsPageTitle } from "./components/bots-page";
+import { BotsActivitySummary } from "./components/bots-activity-summary";
+import { useCompactLayout } from "./hooks/use-compact-layout";
 import { BOTS_PANEL_PATH, botSubPath, NEW_BOT_SUBPATH } from "./lib/bots-page";
 import type { EditorSection } from "./lib/bot-draft";
 import { ThreadBotHeaderRow, ThreadBotInfoRow, ThreadBotPromptSection } from "./components/thread-bot-picker";
@@ -426,8 +428,11 @@ function storedShowChats() {
 }
 
 /** Set when the list is embedded as the collapsible panel above BB's thread list. */
-type BotsPanelControl = { open: boolean; onToggle: () => void };
-function BotsSidebar({ activeThreadId, onNavigate, panel }: Pick<PluginThreadListProps, "activeThreadId" | "onNavigate"> & { panel?: BotsPanelControl }) {
+type BotsPanelControl = { open: boolean; onToggle: () => void; compact?: boolean };
+function BotsSidebar({ activeThreadId, onNavigate, panel, isCompactViewport }: Pick<PluginThreadListProps, "activeThreadId" | "onNavigate"> & Partial<Pick<PluginThreadListProps, "isCompactViewport">> & { panel?: BotsPanelControl }) {
+  // Phone widths and coarse pointers (BBP-88). Desktop renders exactly as before.
+  const mediaCompact = useCompactLayout();
+  const compact = panel ? Boolean(panel.compact) : mediaCompact || isCompactViewport === true;
   const sidebar = experimental_useSidebarThreads();
   const navigate = useBbNavigate();
   const portalScope = usePortalScopeProps();
@@ -674,18 +679,31 @@ function BotsSidebar({ activeThreadId, onNavigate, panel }: Pick<PluginThreadLis
   return (
     <WorkflowRunsContext.Provider value={workflowRuns}>
     <TooltipProvider>
-    <div ref={sidebarElement} className={panel ? "bots-sidebar bots-sidebar-panel flex max-h-[45vh] min-h-0 flex-col overflow-hidden px-1.5 pb-1" : "bots-sidebar flex h-full min-h-0 flex-col overflow-hidden px-1.5 pb-1.5"} data-conversation-dragging={Boolean(conversationDrop.drag)}>
+    <div ref={sidebarElement} className={panel ? compact
+      // Compact: no 45vh cap and no second scroll area. Collapsed, it is one bar;
+      // open, it takes the drawer's height and its list is the only scroller.
+      ? "bots-sidebar bots-sidebar-panel flex min-h-0 flex-1 flex-col overflow-hidden px-1.5 pb-1"
+      : "bots-sidebar bots-sidebar-panel flex max-h-[45vh] min-h-0 flex-col overflow-hidden px-1.5 pb-1"
+      : "bots-sidebar flex h-full min-h-0 flex-col overflow-hidden px-1.5 pb-1.5"} data-conversation-dragging={Boolean(conversationDrop.drag)} data-compact={compact ? "true" : undefined}>
       <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
         {sidebar.status === "loading" || !loaded ? <p className="px-2 py-4 text-sm text-muted-foreground">Loading bots…</p> : null}
         {sidebar.status === "error" || error || actionError ? <p role="alert" className="px-2 py-3 text-xs text-destructive">{actionError ?? error ?? "Could not load the sidebar."}</p> : null}
         {warnings.map((warning, index) => <p key={`${index}:${warning}`} role="status" className="px-2 py-1 text-xs text-muted-foreground">{warning}</p>)}
-        <div className="flex items-center justify-between px-1.5 pb-1">
-          {panel ? (
+        <div className={compact ? "bots-panel-header flex items-center justify-between gap-1 px-1.5 pb-1" : "flex items-center justify-between px-1.5 pb-1"}>
+          {panel && compact ? (
+            // One full-width bar: the bot count and, while folded, who needs you.
+            <button type="button" className="bots-panel-toggle flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1 text-left text-muted-foreground hover:bg-state-hover hover:text-foreground" aria-expanded={panel.open} onClick={panel.onToggle}>
+              <span className={`transition-transform ${panel.open ? "rotate-90" : ""}`}><TinyIcon name="chevron" /></span>
+              <span className="bots-panel-label">Bots</span>
+              {loaded ? <span className="bots-panel-count tabular-nums">{bots.length}</span> : null}
+              {panel.open ? null : <BotsActivitySummary threadsByBot={threadsByBot} />}
+            </button>
+          ) : panel ? (
             <button type="button" className="bots-panel-toggle -ml-1 flex h-5 items-center gap-1 rounded px-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground hover:bg-state-hover hover:text-foreground" aria-expanded={panel.open} onClick={panel.onToggle}>
               <span className={`transition-transform ${panel.open ? "rotate-90" : ""}`}><TinyIcon name="chevron" /></span>Bots
             </button>
           ) : <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Bots</span>}
-          <DropdownMenu.Root><DropdownMenu.Trigger asChild><button type="button" className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-state-hover" aria-label="Create…" title="Create…"><TinyIcon name="plus" /></button></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content {...portalScope} align="end" sideOffset={4} aria-label="Create" className="z-50 min-w-36 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
+          <DropdownMenu.Root><DropdownMenu.Trigger asChild><button type="button" className={compact ? "bots-create flex size-5 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-state-hover" : "flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-state-hover"} aria-label="Create…" title="Create…"><TinyIcon name="plus" /></button></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content {...portalScope} align="end" sideOffset={4} aria-label="Create" className="z-50 min-w-36 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
             <DropdownMenu.Item className={MENU_ITEM_CLASS} onSelect={createBot}>Bot</DropdownMenu.Item>
             <DropdownMenu.Item className={MENU_ITEM_CLASS} onSelect={() => setAddingSection(true)}>Section</DropdownMenu.Item>
             <DropdownMenu.Item className={MENU_ITEM_CLASS} onSelect={() => { setAddingSection(false); setCreatingProject(true); }}>Project</DropdownMenu.Item>
@@ -742,7 +760,7 @@ function BotsSidebar({ activeThreadId, onNavigate, panel }: Pick<PluginThreadLis
           </button>
         ) : null}
         {hiddenBots.length ? <div className="bots-list-footer px-1.5 pt-2">
-          <button type="button" className="h-5 rounded px-1.5 text-[9px] text-muted-foreground hover:bg-state-hover" aria-pressed={showHidden} onClick={() => setShowHidden((current) => !current)}>{hiddenBots.length} hidden</button>
+          <button type="button" className="bots-hidden-toggle h-5 rounded px-1.5 text-[9px] text-muted-foreground hover:bg-state-hover" aria-pressed={showHidden} onClick={() => setShowHidden((current) => !current)}>{hiddenBots.length} hidden</button>
         </div> : null}
         </>}
       </div>
@@ -788,6 +806,12 @@ const PANEL_OPEN_KEY = "bots:panel-open";
 function storedPanelOpen() {
   try { return localStorage.getItem(PANEL_OPEN_KEY) !== "false"; } catch { return true; }
 }
+// Phones start folded to one bar so threads keep the drawer; the choice is kept apart from desktop's.
+const COMPACT_PANEL_OPEN_KEY = "bots:panel-open-compact";
+function storedCompactPanelOpen() {
+  try { return localStorage.getItem(COMPACT_PANEL_OPEN_KEY) === "true"; } catch { return false; }
+}
+const PANEL_FILL_ATTRIBUTE = "data-bots-panel-fill";
 
 /**
  * Bots as a collapsible panel above BB's own thread list, replacing the former
@@ -799,12 +823,23 @@ function SidebarBotsPanel() {
   const { threadId } = useBbContext();
   const portalScope = usePortalScopeProps();
   const { host } = useSidebarTabsHost(() => {});
-  const [open, setOpen] = useState(storedPanelOpen);
-  const onToggle = useCallback(() => setOpen((current) => {
+  const compact = useCompactLayout();
+  const [desktopOpen, setDesktopOpen] = useState(storedPanelOpen);
+  const [compactOpen, setCompactOpen] = useState(storedCompactPanelOpen);
+  const open = compact ? compactOpen : desktopOpen;
+  const onToggle = useCallback(() => (compact ? setCompactOpen : setDesktopOpen)((current) => {
     const next = !current;
-    try { localStorage.setItem(PANEL_OPEN_KEY, String(next)); } catch { /* preference is best-effort */ }
+    try { localStorage.setItem(compact ? COMPACT_PANEL_OPEN_KEY : PANEL_OPEN_KEY, String(next)); } catch { /* preference is best-effort */ }
     return next;
-  }), []);
+  }), [compact]);
+  // An open compact panel takes the drawer; style.css hides BB's thread list
+  // below it, so the drawer keeps a single scroll container.
+  const fill = compact && open;
+  useEffect(() => {
+    if (!host || !fill) return;
+    host.setAttribute(PANEL_FILL_ATTRIBUTE, "true");
+    return () => host.removeAttribute(PANEL_FILL_ATTRIBUTE);
+  }, [host, fill]);
   useEffect(() => {
     rpc.call("sidebar_mode_get", null)
       .then(({ provider }) => modeForProvider(provider) === "bots" ? rpc.call("sidebar_mode_set", { mode: "threads" }) : null)
@@ -814,7 +849,7 @@ function SidebarBotsPanel() {
   if (!host || host.nextElementSibling?.querySelector(".bots-sidebar:not(.bots-sidebar-panel)")) return null;
   return createPortal(
     <div {...portalScope} className="bots-sidebar-panel-host border-b border-border/60 pb-1 mb-1">
-      <BotsSidebar activeThreadId={threadId} onNavigate={() => {}} panel={{ open, onToggle }} />
+      <BotsSidebar activeThreadId={threadId} onNavigate={() => {}} panel={{ open, onToggle, compact }} />
     </div>,
     host,
   );

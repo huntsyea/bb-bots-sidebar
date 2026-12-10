@@ -352,3 +352,125 @@
 @media (prefers-reduced-motion: reduce) {
   .sidebar-tab { transition: none; }
 }
+
+/* ── Compact layout (BBP-88) ─────────────────────────────────────────────
+   Phone widths and coarse pointers only: app.tsx sets data-compact from
+   COMPACT_LAYOUT_QUERY, so none of these rules reach the desktop layout.
+   Every control is at least 40px (bb's own mobile rows are 40px; its header
+   buttons are 36px). Type follows bb's 15px mobile thread rows. */
+/* Folded: one bar. Open: the panel takes the drawer and its list is the only
+   scroll container, so bb's thread list waits below the fold until it closes. */
+[data-bots-sidebar-mode-tabs][data-bots-panel-fill="true"] {
+  display: flex;
+  flex: 1 1 0%;
+  flex-direction: column;
+  min-height: 0;
+}
+[data-bots-sidebar-mode-tabs][data-bots-panel-fill="true"] > .bots-sidebar-panel-host {
+  display: flex;
+  flex: 1 1 0%;
+  flex-direction: column;
+  min-height: 0;
+}
+[data-bots-sidebar-mode-tabs][data-bots-panel-fill="true"] + [data-sidebar="content"] { display: none; }
+
+.bots-sidebar[data-compact="true"] .bots-panel-toggle,
+.bots-sidebar[data-compact="true"] .bots-create {
+  min-width: 40px;
+  min-height: 40px;
+}
+.bots-sidebar[data-compact="true"] .bots-panel-toggle { font-size: 12px; }
+.bots-sidebar[data-compact="true"] .bots-panel-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.bots-sidebar[data-compact="true"] .bots-panel-count {
+  min-width: 1.25rem;
+  padding: 0 0.375rem;
+  border-radius: 999px;
+  background: var(--state-hover, var(--muted));
+  color: var(--foreground);
+  font-size: 11px;
+  line-height: 1.125rem;
+  text-align: center;
+}
+.bots-activity-summary {
+  display: flex;
+  min-width: 0;
+  margin-left: auto;
+  align-items: center;
+  gap: 0.375rem;
+  overflow: hidden;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.bots-activity-part { display: inline-flex; align-items: center; gap: 0.25rem; }
+.bots-activity-separator { margin-right: 0.125rem; color: var(--muted-foreground); }
+.bots-activity-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  border-radius: 999px;
+  background: currentColor;
+}
+.bots-activity-part[data-state="waiting"] .bots-activity-dot,
+.bots-activity-part[data-state="working"] .bots-activity-dot { color: var(--primary); }
+.bots-activity-part[data-state="working"] .bots-activity-dot { animation: bot-activity-pulse 1.4s ease-in-out infinite; }
+.bots-activity-part[data-state="unread"] .bots-activity-dot { color: var(--success); }
+
+/* Bot rows: room for a 30px avatar plus a two-line subtitle, and two 40px
+   buttons side by side (+ then count/chevron) that cannot be mistaken. */
+.bots-sidebar[data-compact="true"] .project-row { min-height: 52px; }
+.bots-sidebar[data-compact="true"] .project-row > button:first-child { min-height: 40px; }
+.bots-sidebar[data-compact="true"] .project-row .text-\[12px\] { font-size: 15px; }
+.bots-sidebar[data-compact="true"] .bot-subtitle {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.bots-sidebar[data-compact="true"]:not([data-conversation-dragging="true"]) .bot-new-conversation {
+  opacity: 1;
+  pointer-events: auto;
+}
+.bots-sidebar[data-compact="true"] .bot-new-conversation,
+.bots-sidebar[data-compact="true"] .conversation-disclosure,
+.bots-sidebar[data-compact="true"] .conversation-complete,
+.bots-sidebar[data-compact="true"] .conversation-archive {
+  min-width: 40px;
+  min-height: 40px;
+}
+.bots-sidebar[data-compact="true"] .conversation-disclosure { margin-left: 0; justify-content: center; }
+.bots-sidebar[data-compact="true"] .conversation-disclosure .text-\[9px\] { font-size: 11px; }
+
+/* Conversation rows: full-height rows and a 40px disclosure. The inline
+   complete/archive pair leaves the row (long-press opens the same menu with
+   Mark complete and Archive); a completed row keeps its box to undo in one tap. */
+.bots-sidebar[data-compact="true"] .thread-row,
+.bots-sidebar[data-compact="true"] .recent-row { min-height: 40px; font-size: 15px; }
+.bots-sidebar[data-compact="true"] :is(.thread-row, .recent-row) > a { align-self: stretch; min-height: 40px; }
+.bots-sidebar[data-compact="true"] .thread-row > .conversation-actions { display: none; }
+.bots-sidebar[data-compact="true"] .thread-row[data-completed="true"] > .conversation-actions { display: flex; }
+.bots-sidebar[data-compact="true"] .thread-row > .conversation-actions .conversation-archive { display: none; }
+
+.bots-sidebar[data-compact="true"] .completed-toggle,
+.bots-sidebar[data-compact="true"] .bots-hidden-toggle {
+  min-width: 40px;
+  height: auto;
+  min-height: 40px;
+  font-size: 12px;
+}
+.bots-sidebar[data-compact="true"] form :is(input, button),
+.bots-sidebar[data-compact="true"] .recent-section button {
+  min-height: 40px;
+}
+.bots-sidebar[data-compact="true"] .recent-section button[aria-label] { min-width: 40px; }
+@media (prefers-reduced-motion: reduce) {
+  .bots-activity-dot { animation: none !important; }
+}
